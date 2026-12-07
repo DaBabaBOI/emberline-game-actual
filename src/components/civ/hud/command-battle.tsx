@@ -309,12 +309,15 @@ function BattleScreen() {
   const spoils = assault ? kingdomLoot(state, assault.kingdom) : raidSpoils(raid!);
   const fell = result ? Object.entries(result.fell).reduce((n, [k, v]) => n + (k === "chief" ? 0 : (v ?? 0)), 0) : 0;
   const enemy = assault ? assault.kingdom : raid?.kingdom;
-  const theirTunic = enemy ? kingdomInfo(state, enemy).tunic : "#9b1c1c";
+  const roman = !assault && !!raid?.roman;
+  const theirTunic = roman ? "#b3261e" : enemy ? kingdomInfo(state, enemy).tunic : "#9b1c1c";
   const title = assault
     ? `${assault.mode === "raid" ? "Raiding" : "Conquering"} ${kingdomName(state, assault.kingdom)}`
-    : raid?.kingdom
-      ? "An army has landed!"
-      : "The raiders have landed!";
+    : roman
+      ? "The Roman legion has landed!"
+      : raid?.kingdom
+        ? "An army has landed!"
+        : "The raiders have landed!";
   const outcome = !result
     ? ""
     : assault
@@ -323,12 +326,16 @@ function BattleScreen() {
           ? `We plunder their stores: ${amountText(state, spoils)}.`
           : "Their island is ours, and they will pay tribute."
         : "We are driven back to the boats."
-      : result.won
-        ? `They left behind ${amountText(state, spoils)}.`
-        : "They will take what they came for.";
+      : roman
+        ? result.won
+          ? "The legion is beaten, and our people stand free."
+          : "The legion breaks through, and the village falls."
+        : result.won
+          ? `They left behind ${amountText(state, spoils)}.`
+          : "They will take what they came for.";
   const plan = TACTICS[preview.tactic ?? "rush"];
   // How many practice battles their chiefs studied on ground like this (raids only: a people at home holds its walls).
-  const lessons = assault || !raid ? 0 : studied(field.biome, raid.kingdom ? "army" : (raid.kind ?? "party"), state.era);
+  const lessons = assault || !raid ? 0 : studied(field.biome, raid.kingdom || raid.roman ? "army" : (raid.kind ?? "party"), state.era);
   const sel = phase === "fight" ? picked : [];
   const heroKind = hero?.kind;
   const groups = MOBILE.filter((k) => (roster[k] ?? 0) > 0);
@@ -345,6 +352,7 @@ function BattleScreen() {
           sim={sim}
           speed={speed}
           theirTunic={theirTunic}
+          roman={roman}
           era={state.era}
           field={field}
           picked={pickedRef}
@@ -802,6 +810,7 @@ function Army({
   sim,
   speed,
   theirTunic,
+  roman = false,
   era,
   field,
   picked,
@@ -814,6 +823,8 @@ function Army({
   sim: React.RefObject<BattleSim | null>;
   speed: number;
   theirTunic: string;
+  // The Roman legion: helmets, shields and swords.
+  roman?: boolean;
   era: number;
   field: Ground;
   picked: React.RefObject<number[]>;
@@ -1035,7 +1046,7 @@ function Army({
       <Figures agents={riders} max={44} weapon={era >= 2 ? "sword" : "spear"} colorKey="rider" />
       <Figures agents={mercs} max={44} weapon="sword" colorKey="merc" />
       <Figures agents={chiefs} max={2} weapon="sword" colorKey="chief" />
-      <Figures agents={raiders} max={44} weapon="club" colorKey="raider" />
+      <Figures agents={raiders} max={44} weapon={roman ? "sword" : "club"} gear={roman ? "roman" : undefined} colorKey={roman ? "roman" : "raider"} />
       <Figures agents={bowmen} max={44} weapon="bow" colorKey="bowman" />
       <Figures agents={horsemen} max={44} weapon="club" colorKey="horseman" />
       <Horses mounts={mounts} max={HORSE_PARTS.length * 44} />

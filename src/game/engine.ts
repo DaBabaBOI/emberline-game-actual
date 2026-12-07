@@ -5762,12 +5762,17 @@ function returnCaravans(state: GameState): GameState {
 }
 
 // The final battle: hold and the story ends well; fall and the village is taken.
-function resolveLegion(state: GameState) {
+// `fought` is the battle the player commanded; without it, defense against attack decides.
+function resolveLegion(state: GameState, fought?: { won: boolean; lost: number; theirsLost: number; note: string }) {
   const raid = state.raid!;
   const defense = defenseStrength(state);
   const size = raid.legion ?? Math.round(raid.strength / 2);
-  const won = defense >= raid.strength;
-  const lostWarriors = won ? Math.min(state.soldiers, Math.ceil(state.soldiers / 3)) : state.soldiers;
+  const won = fought ? fought.won : defense >= raid.strength;
+  const lostWarriors = fought
+    ? Math.min(state.soldiers, fought.lost)
+    : won
+      ? Math.min(state.soldiers, Math.ceil(state.soldiers / 3))
+      : state.soldiers;
   const battle = {
     tick: state.tick,
     tile: raid.meetTile ?? raid.targetTile,
@@ -5775,7 +5780,7 @@ function resolveLegion(state: GameState) {
     warriors: state.soldiers,
     raiders: size,
     warriorsLost: lostWarriors,
-    raidersLost: won ? Math.max(1, Math.ceil(size * 0.6)) : Math.floor(defense / 4),
+    raidersLost: fought ? Math.min(size, fought.theirsLost) : won ? Math.max(1, Math.ceil(size * 0.6)) : Math.floor(defense / 4),
     won,
     roman: true,
   };
@@ -5801,7 +5806,7 @@ function resolveLegion(state: GameState) {
       legionBeatenYear: state.year,
       nextRaidTick: state.tick + Math.round(RAID_GAP.base * gapFactor(state)),
       log: [
-        `The Roman legion is beaten! ${state.nation ?? "Your people"} stand free. Next: learn Coinage and grow to ${CLASSICAL_POPULATION} people to enter the Classical era.`,
+        `${fought?.note ?? ""}The Roman legion is beaten! ${state.nation ?? "Your people"} stand free. Next: learn Coinage and grow to ${CLASSICAL_POPULATION} people to enter the Classical era.`,
         ...state.log,
       ].slice(0, 30),
     };
@@ -5810,7 +5815,7 @@ function resolveLegion(state: GameState) {
     ...after,
     phase: "gameover",
     lostTo: "conquest",
-    log: ["The legion broke through. The village has fallen.", ...state.log].slice(0, 30),
+    log: [`${fought?.note ?? ""}The legion broke through. The village has fallen.`, ...state.log].slice(0, 30),
   };
   return { ...lost, debrief: makeDebrief(lost, "loss") };
 }
@@ -6286,10 +6291,11 @@ export function battleRoster(state: GameState): { roster: Roster; usBoost: numbe
   return { roster, usBoost: armsFactor(state) * scale, scale };
 }
 
-// Commanding is possible against raiders and armies (not the legion, nor a
-// rival player's raid: multiplayer keeps its own clock).
+// Commanding is possible against raiders, armies and the Roman legion (not a
+// rival player's raid: multiplayer keeps its own clock, so there the legion is
+// settled by defense against attack).
 export function canCommand(state: GameState, raid: Raid | null = state.raid) {
-  return !!raid && !raid.roman && !raid.rival && !state.mp;
+  return !!raid && !raid.rival && !state.mp;
 }
 
 // The battle the player commands: the army where they put it (only what they
@@ -6306,7 +6312,8 @@ export function commandSetup(state: GameState, raid: Raid, placements: Placed[])
     left[p.kind] = (left[p.kind] ?? 0) - 1;
     ours.push({ kind: p.kind, x: p.x, z: p.z });
   }
-  const kind = raid.kingdom ? "army" : (raid.kind ?? "party");
+  // The legion fights like an army: in ranks, with its strongest at the front.
+  const kind = raid.kingdom || raid.roman ? "army" : (raid.kind ?? "party");
   const { theirs, themBoost, tactic } = enemyLineup(raid.strength, kind, seed, state.era, biome);
   return { seed, ours, theirs, usBoost, themBoost, tactic, biome };
 }
@@ -6334,7 +6341,14 @@ export function commanding(state: GameState) {
 
 function updateRaids(state: GameState): GameState {
   const { raid } = state;
-  if (raid?.roman) return state.tick >= raid.arriveTick ? resolveLegion(state) : state;
+  if (raid?.roman) {
+    if (state.tick < raid.arriveTick) return state;
+    // They are here: you command the battle against them (where you can). Left
+    // to the warriors, or where you can't command, defense against attack decides.
+    if (raid.fightStart === undefined && canCommand(state, raid)) return { ...state, raid: { ...raid, response: "command", fightStart: state.tick } };
+    if (raid.response === "command") return state;
+    return resolveLegion(state);
+  }
   if (raid && state.tick >= raid.arriveTick) {
     // They are here. Hiding or tribute was settled when chosen; otherwise we fight,
     // and the fight takes a few seconds (training a warrior can still tip it).
@@ -8078,6 +8092,12 @@ function step(state: GameState, action: Action): GameState {
         riders: ridersOf(state) - riders,
         mercs: state.mercs && result.won ? { ...state.mercs, count: Math.max(0, mercsOf(state) - mercs) } : null,
       };
+      if (raid.roman) {
+        const size = raid.legion ?? Math.round(raid.strength / ROMAN_LEGION.strengthEach);
+        const theirsLost = Math.round((result.theirsFell / Math.max(1, setup.theirs.length)) * size);
+        const note = result.won ? `You led the fight. ${hurt}` : `You led the fight, but the line broke. ${hurt}`;
+        return withMeters(resolveLegion(after, { won: result.won, lost: losses, theirsLost, note }));
+      }
       return withMeters(
         result.won
           ? raidWon(after, raid, losses, spears, false, `You led the fight. ${hurt}`)
