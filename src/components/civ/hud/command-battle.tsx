@@ -877,6 +877,37 @@ function Horses({ mounts, max }: { mounts: React.RefObject<Mount[]>; max: number
   );
 }
 
+// Life bars over the wounded, facing the camera: blue ours, red theirs, pale
+// when their nerve is about to go.
+type Bar = { x: number; y: number; z: number; k: number; ours: boolean; shaky: boolean };
+function Bars({ bars, max }: { bars: React.RefObject<Bar[]>; max: number }) {
+  const mesh = useRef<InstancedMesh>(null);
+  const tmp = useMemo(() => ({ o: new Object3D(), colour: new Color() }), []);
+  useFrame(({ camera }) => {
+    const m = mesh.current;
+    if (!m) return;
+    const { o, colour } = tmp;
+    const list = (bars.current ?? []).slice(0, max);
+    list.forEach((b, i) => {
+      o.position.set(b.x, b.y, b.z);
+      o.quaternion.copy(camera.quaternion);
+      o.scale.set(0.3 * b.k, 0.035, 1);
+      o.updateMatrix();
+      m.setMatrixAt(i, o.matrix);
+      m.setColorAt(i, colour.set(b.shaky ? "#e7e5e4" : b.ours ? "#38bdf8" : "#f87171"));
+    });
+    m.count = list.length;
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, max]} frustumCulled={false} raycast={() => null}>
+      <planeGeometry args={[1, 1]} />
+      <meshBasicMaterial color="#ffffff" depthWrite={false} />
+    </instancedMesh>
+  );
+}
+
 // Flat rings and markers on the ground, as many as needed (the rest hidden).
 function Marks({ marks, max, color, inner, outer, opacity = 0.9 }: { marks: React.RefObject<{ x: number; y: number; z: number; s?: number }[]>; max: number; color: string; inner: number; outer: number; opacity?: number }) {
   const mesh = useRef<InstancedMesh>(null);
@@ -949,6 +980,7 @@ function Army({
   const heroMarks = useRef<{ x: number; y: number; z: number; s?: number }[]>([]);
   const goalMarks = useRef<{ x: number; y: number; z: number; s?: number }[]>([]);
   const runMarks = useRef<{ x: number; y: number; z: number; s?: number }[]>([]);
+  const bars = useRef<Bar[]>([]);
   const sparks = useRef<InstancedMesh>(null);
   const statics = useRef<(Group | null)[]>([]);
   const arrows = useRef<(Group | null)[]>([]);
@@ -999,6 +1031,7 @@ function Army({
     const horses: Mount[] = [];
     const goals: { x: number; y: number; z: number; s?: number }[] = [];
     const runs: { x: number; y: number; z: number; s?: number }[] = [];
+    const hurtBars: Bar[] = [];
     let si = 0;
     let sparked = 0;
     for (const f of list) {
@@ -1069,6 +1102,9 @@ function Army({
         spark.updateMatrix();
         sparks.current.setMatrixAt(sparked++, spark.matrix);
       }
+      // Over the wounded: how much life is left (pale when their nerve is going).
+      if (fighting && "hp" in f && f.alive && f.hp < f.maxHp && !running)
+        hurtBars.push({ x, y: agent.y + 0.6 * big, z, k: Math.max(0.05, f.hp / f.maxHp), ours: us, shaky: f.morale < 35 });
       if (running) runs.push({ x: f.x, y: ground(f.x, f.z), z: f.z, s: riding ? 1.4 : 1 });
       if (f.alive && us && f.goal && !f.holding) goals.push({ x: f.goal.x, y: ground(f.goal.x, f.goal.z), z: f.goal.z, s: 0.6 });
       const group: keyof typeof out = us
@@ -1107,6 +1143,7 @@ function Army({
     mounts.current = horses;
     goalMarks.current = goals;
     runMarks.current = runs;
+    bars.current = hurtBars;
     // Rings: who is picked, and (gold) who you fight as.
     const at = (id: number) => {
       const f = s?.fighters[id];
@@ -1172,6 +1209,7 @@ function Army({
       <Marks marks={goalMarks} max={44} color="#67e8f9" inner={0.05} outer={0.1} opacity={0.6} />
       {/* Running away: a pale ring (ours can be turned back by fighting as them). */}
       <Marks marks={runMarks} max={88} color="#f5f5f4" inner={0.15} outer={0.19} opacity={0.75} />
+      <Bars bars={bars} max={88} />
       <instancedMesh ref={sparks} args={[undefined, undefined, 40]} frustumCulled={false} raycast={() => null}>
         <icosahedronGeometry args={[1, 0]} />
         <meshBasicMaterial color="#fff3b0" />
