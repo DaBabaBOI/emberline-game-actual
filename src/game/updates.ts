@@ -9,6 +9,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-07",
     items: [
+      "Better tents: the gatherers' camp and the War Camp now have proper hide tents, with seams, a painted band, poles crossing at the top, a door flap tied back and pegs in the ground.",
       "You command the battle against the Roman legion now, like any raid: set out your army, send them where you want, or fight as one of them. The legionaries come in helmets with big red shields. Leave it to your warriors and the old way decides: your defense against their attack.",
       "Rome hits harder: each legionary now fights like three of your warriors (iron against your bronze), and their scouts land in greater numbers. Train more warriors and build walls before they come.",
       "Fixed: the goal line said you were ready for the legion when your defense matched its head count. It now checks against the legion's full attack, the same number the warning banner shows.",
