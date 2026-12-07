@@ -372,6 +372,7 @@ function LegionWarning() {
           as strong as {ROMAN_LEGION.strengthEach} of our warriors (attack {attack}). {state.raid ? "They reach us" : "They land"} in{" "}
           <Countdown ticks={Math.max(0, eta)} />s. Our defense: {defense}
           {safe ? ". We can hold them." : ". Train warriors, forge bronze weapons, build walls!"}
+          {state.mp ? "" : " You'll command the battle when they land."}
         </span>
       </div>
     </div>

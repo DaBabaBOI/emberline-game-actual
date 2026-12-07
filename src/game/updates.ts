@@ -9,6 +9,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-07",
     items: [
+      "You command the battle against the Roman legion now, like any raid: set out your army, send them where you want, or fight as one of them. The legionaries come in helmets with big red shields. Leave it to your warriors and the old way decides: your defense against their attack.",
       "Rome hits harder: each legionary now fights like three of your warriors (iron against your bronze), and their scouts land in greater numbers. Train more warriors and build walls before they come.",
       "Fixed: the goal line said you were ready for the legion when your defense matched its head count. It now checks against the legion's full attack, the same number the warning banner shows.",
       "Walking alone as the chief: press G, or click the line that says who walks with you, to send your people back to work or call them to you again. The game remembers your choice next time.",
