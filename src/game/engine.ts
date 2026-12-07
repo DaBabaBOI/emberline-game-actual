@@ -6317,6 +6317,9 @@ export function commandSetup(state: GameState, raid: Raid, placements: Placed[])
   // The legion fights like an army: in ranks, with its strongest at the front.
   const kind = raid.kingdom || raid.roman ? "army" : (raid.kind ?? "party");
   const { theirs, themBoost, tactic } = enemyLineup(raid.strength, kind, seed, state.era, biome);
+  // Roman soldiers are drilled: better arms, and they hold their nerve where
+  // raiders break and run.
+  if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { them: 0.6 } };
   return { seed, ours, theirs, usBoost, themBoost, tactic, biome };
 }
 
