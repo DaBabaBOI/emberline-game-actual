@@ -310,12 +310,16 @@ function BattleScreen() {
   const fell = result ? Object.entries(result.fell).reduce((n, [k, v]) => n + (k === "chief" ? 0 : (v ?? 0)), 0) : 0;
   const enemy = assault ? assault.kingdom : raid?.kingdom;
   const roman = !assault && !!raid?.roman;
-  const theirTunic = roman ? "#b3261e" : enemy ? kingdomInfo(state, enemy).tunic : "#9b1c1c";
+  // The legion's scouts land first while the legion is still on its way.
+  const scouts = !assault && !roman && !raid?.kingdom && !!state.legion;
+  const theirTunic = roman || scouts ? "#b3261e" : enemy ? kingdomInfo(state, enemy).tunic : "#9b1c1c";
   const title = assault
     ? `${assault.mode === "raid" ? "Raiding" : "Conquering"} ${kingdomName(state, assault.kingdom)}`
     : roman
       ? "The Roman legion has landed!"
-      : raid?.kingdom
+      : scouts
+        ? "Roman scouts have landed!"
+        : raid?.kingdom
         ? "An army has landed!"
         : "The raiders have landed!";
   const outcome = !result
@@ -352,7 +356,7 @@ function BattleScreen() {
           sim={sim}
           speed={speed}
           theirTunic={theirTunic}
-          roman={roman}
+          roman={roman || scouts}
           era={state.era}
           field={field}
           picked={pickedRef}

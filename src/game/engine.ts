@@ -6235,7 +6235,9 @@ function raidWon(state: GameState, raid: Raid, losses: number, spears: number, s
   });
   const spoils = raidSpoils(raid);
   const soldiers = state.soldiers - losses;
-  const offer = !raid.kingdom && !raid.rival && state.era <= 2 && soldiers >= STRIKE.minWarriors;
+  // No striking back while the Roman legion is on its way: its scouts have no camp
+  // to burn, and the warriors must be home when it lands.
+  const offer = !raid.kingdom && !raid.rival && !state.legion && state.era <= 2 && soldiers >= STRIKE.minWarriors;
   return {
     ...won,
     raid: null,
