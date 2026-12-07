@@ -107,7 +107,7 @@ Deno.serve(async (req) => {
   if (!KEY) return json({ error: "not set up" }, 503);
 
   // deno-lint-ignore no-explicit-any
-  let body: any;
+  let body: any; // eslint-disable-line @typescript-eslint/no-explicit-any
   try {
     body = await req.json();
   } catch {
