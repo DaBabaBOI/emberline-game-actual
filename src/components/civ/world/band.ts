@@ -23,12 +23,24 @@ export const BAND = {
   run: 3.4,
 };
 
+// Whether the player last chose to walk with their people (G) or alone. Kept
+// between visits, so someone who sent the band back isn't followed again
+// every time they walk.
+const BAND_KEY = "emberline-band";
+function savedWant() {
+  try {
+    return localStorage.getItem(BAND_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
 // `want`: the band is called (G toggles it). `active`: the chief is walking in
 // first person. `trail`: where the chief has walked, newest first. `still`:
 // seconds the chief has stood still. `helping`: the chief is working (until,
 // with what, and where).
 export const band = {
-  want: true,
+  want: savedWant(),
   active: false,
   trail: [] as { x: number; z: number }[],
   still: 0,
@@ -51,6 +63,19 @@ export function onBandLine(l: () => void) {
 const changed = () => {
   for (const l of listeners) l();
 };
+
+// The player calls the band or sends it back (G, or the button in first
+// person): remember it, and tell them what happened.
+export function toggleBand() {
+  band.want = !band.want;
+  try {
+    localStorage.setItem(BAND_KEY, band.want ? "on" : "off");
+  } catch {
+    // Storage blocked: the choice still holds until the page is closed.
+  }
+  bandSay("You", band.want ? "Come with me, everyone!" : "Go back to your work. I'll be fine.");
+}
+export const bandWanted = () => band.want;
 export function bandSay(who: string, text: string) {
   const mine = { who, text, id: ++lineId };
   line = mine;
