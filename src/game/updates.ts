@@ -7,6 +7,13 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-07",
+    items: [
+      "Rome hits harder: each legionary now fights like three of your warriors (iron against your bronze), and their scouts land in greater numbers. Train more warriors and build walls before they come.",
+      "Fixed: the goal line said you were ready for the legion when your defense matched its head count. It now checks against the legion's full attack, the same number the warning banner shows.",
+    ],
+  },
+  {
     date: "2026-11-25",
     items: [
       "The raiders learn. Every day their chiefs fight thousands of practice battles on every kind of ground, and now choose the plan that works best there: a rush where the going is open, a flank through the woods, a wedge where it pays. You still see their plan before you set out your warriors, so you can counter it.",

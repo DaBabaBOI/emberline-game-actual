@@ -7,7 +7,7 @@ import { playShot } from "./letterbox";
 import { playSfx } from "@/lib/audio";
 import { useWide } from "@/lib/use-compact";
 import { setTimeOfDay } from "./time-of-day";
-import { AFTER_STEPS, DISASTERS, DISCOVERIES, DROUGHT, ERA_INTROS, ERAS, EVENTS, LESSONS, RAID_KINDS, RAID_RESPONSE, STRIKE, TREE_BY_ID, TUTORIAL, TUTORIAL_FAREWELL } from "@/game/content";
+import { AFTER_STEPS, DISASTERS, DISCOVERIES, DROUGHT, ERA_INTROS, ERAS, EVENTS, LESSONS, RAID_KINDS, RAID_RESPONSE, ROMAN_LEGION, STRIKE, TREE_BY_ID, TUTORIAL, TUTORIAL_FAREWELL } from "@/game/content";
 import {
   canAfford,
   countBuildings,
@@ -354,7 +354,7 @@ export function Toasts() {
 function LegionWarning() {
   const { state } = useGame();
   const size = state.raid?.legion ?? state.legion?.size ?? 0;
-  const attack = state.raid?.strength ?? size * 2;
+  const attack = state.raid?.strength ?? size * ROMAN_LEGION.strengthEach;
   const defense = defenseStrength(state);
   const eta = state.raid ? state.raid.arriveTick - state.tick : (state.legion?.arriveTick ?? state.tick) - state.tick;
   const safe = defense >= attack;
@@ -369,7 +369,7 @@ function LegionWarning() {
         <PixelIcon name="shield" size={20} />
         <span>
           {state.raid ? "The Roman legion has landed" : "A Roman legion is marching on us"}: {size} legionaries, each
-          as strong as two of our warriors (attack {attack}). {state.raid ? "They reach us" : "They land"} in{" "}
+          as strong as {ROMAN_LEGION.strengthEach} of our warriors (attack {attack}). {state.raid ? "They reach us" : "They land"} in{" "}
           <Countdown ticks={Math.max(0, eta)} />s. Our defense: {defense}
           {safe ? ". We can hold them." : ". Train warriors, forge bronze weapons, build walls!"}
         </span>
