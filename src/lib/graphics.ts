@@ -4,10 +4,13 @@ import { useSyncExternalStore } from "react";
 
 // Graphics quality, set in the game's Menu. "fancy" adds the film look (bloom,
 // soft shadows in corners, colour grading), firelight at night and sharper
-// shadows; "fast" leaves those out so phones and older laptops stay smooth.
+// shadows; "fast" leaves those out so phones and older laptops stay smooth;
+// "ultra" is fancy at full quality (crisper shadows, full-resolution shading
+// where things meet, smoother edges) for strong computers. Never guessed:
+// players pick it.
 // Its own storage key: the project page rewrites the accessibility settings
 // and would drop a key it doesn't know.
-export type Graphics = "fancy" | "fast";
+export type Graphics = "ultra" | "fancy" | "fast";
 
 const KEY = "emberline-graphics";
 let current: Graphics | null = null;
@@ -28,7 +31,7 @@ export function getGraphics(): Graphics {
   if (current) return current;
   try {
     const saved = localStorage.getItem(KEY);
-    current = saved === "fast" || saved === "fancy" ? saved : guess();
+    current = saved === "fast" || saved === "fancy" || saved === "ultra" ? saved : guess();
   } catch {
     current = guess();
   }

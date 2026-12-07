@@ -425,7 +425,9 @@ export function WorldCanvas() {
   // A computer that can't keep up with the film look (under 24 frames a
   // second for a few seconds) drops to "fast" for the rest of this visit.
   const [struggling, setStruggling] = useState(false);
-  const fancy = graphics === "fancy" && !struggling;
+  const fancy = graphics !== "fast" && !struggling;
+  // Ultra: the film look at full quality (it drops to fast too if the computer struggles).
+  const ultra = graphics === "ultra" && !struggling;
   const daylight = useDaylight();
   const shot = useShot();
   const fireworksAt = useFireworks();
@@ -687,7 +689,7 @@ export function WorldCanvas() {
         dust={dry >= 1 ? 1 : 0}
         storm={storm}
         plague={plagueOn}
-        shadowSize={fancy ? 2048 : 1024}
+        shadowSize={ultra ? 4096 : fancy ? 2048 : 1024}
         alwaysDay={daylight === "day"}
         realClock={!!state.realTimeFrom}
       />
@@ -1139,7 +1141,7 @@ export function WorldCanvas() {
 
       <PerformanceMonitor bounds={() => [24, 50]} onDecline={() => setStruggling(true)} />
       <CinematicCamera home={home} battleTick={shown ? shown.start ?? shown.tick : null} />
-      {fancy && <FilmLook era={state.era} cinematic={!!shot} />}
+      {fancy && <FilmLook era={state.era} cinematic={!!shot} ultra={ultra} />}
 
       <MapControls
         ref={mapControls}

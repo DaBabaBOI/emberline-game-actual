@@ -18,11 +18,13 @@ const GRADE = [
   { saturation: 0.08, contrast: 0.07, hue: -0.03 },
 ];
 
-export function FilmLook({ era, cinematic }: { era: number; cinematic: boolean }) {
+// `ultra`: the same look at full quality (shading at full resolution, more
+// samples, smoother edges) for strong computers.
+export function FilmLook({ era, cinematic, ultra = false }: { era: number; cinematic: boolean; ultra?: boolean }) {
   const grade = GRADE[era] ?? GRADE[0];
   return (
-    <EffectComposer multisampling={4}>
-      <N8AO aoRadius={1.4} intensity={2.2} distanceFalloff={0.6} quality="medium" halfRes />
+    <EffectComposer multisampling={ultra ? 8 : 4}>
+      <N8AO aoRadius={1.4} intensity={2.2} distanceFalloff={0.6} quality={ultra ? "high" : "medium"} halfRes={!ultra} />
       <Bloom mipmapBlur intensity={0.75} luminanceThreshold={0.9} luminanceSmoothing={0.25} radius={0.7} />
       <HueSaturation saturation={grade.saturation} hue={grade.hue} />
       <BrightnessContrast contrast={grade.contrast} />

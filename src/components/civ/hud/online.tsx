@@ -168,8 +168,8 @@ export function GameMenu() {
   );
 }
 
-// Fancy: the film look, firelight at night, sharper shadows. Fast: for phones
-// and older computers.
+// Ultra: fancy at full quality, for strong computers. Fancy: the film look,
+// firelight at night, sharper shadows. Fast: for phones and older computers.
 function GraphicsOption() {
   const graphics = useGraphics();
   const daylight = useDaylight();
@@ -177,8 +177,8 @@ function GraphicsOption() {
   return (
     <div className="flex flex-col gap-1">
       <span className="font-semibold text-amber-300">Graphics</span>
-      <div className="grid grid-cols-2 gap-2">
-        {(["fancy", "fast"] as const).map((g) => (
+      <div className="grid grid-cols-3 gap-2">
+        {(["ultra", "fancy", "fast"] as const).map((g) => (
           <button
             key={g}
             type="button"
@@ -187,11 +187,17 @@ function GraphicsOption() {
             data-testid={`graphics-${g}`}
             className={"pixel-btn px-2 py-1 text-xs font-semibold " + (graphics === g ? "bg-amber-300 text-[#2b2119]" : "bg-[#4a3b2e] text-white")}
           >
-            {g === "fancy" ? "Fancy" : "Fast"}
+            {g === "ultra" ? "Ultra" : g === "fancy" ? "Fancy" : "Fast"}
           </button>
         ))}
       </div>
-      <span className="text-white/60">{graphics === "fancy" ? "Film look and firelight at night." : "Smoother on phones and older computers."}</span>
+      <span className="text-white/60">
+        {graphics === "ultra"
+          ? "Crisper shadows, fuller shading and smoother edges. For strong computers."
+          : graphics === "fancy"
+            ? "Film look and firelight at night."
+            : "Smoother on phones and older computers."}
+      </span>
       <label className="mt-1 flex items-center justify-between gap-3 text-white">
         <span>Day and night</span>
         <input
