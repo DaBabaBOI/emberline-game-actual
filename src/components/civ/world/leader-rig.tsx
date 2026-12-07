@@ -14,7 +14,7 @@ import { isLand } from "@/game/map";
 import { CHIEF_HP, LEADER } from "@/game/content";
 import { leader, leaderButtons, leaderSnapshot, leaderStick, setLeaderBoat, setLeaderBuild, setLeaderHealth, setLeaderLocked, setLeaderMenu, setLeaderPrompt, setLeaderView, villagerName, type LeaderPrompt } from "./leader";
 import { SEA_LEVEL } from "./water";
-import { band, bandSay, trackChief } from "./band";
+import { band, bandSay, toggleBand, trackChief } from "./band";
 import { playSfx } from "@/lib/audio";
 
 // Leader mode: the chief, walked in first person. WASD or the arrows to move
@@ -207,10 +207,7 @@ export function LeaderRig({
       if (key === "p") plant();
       if (key === "q") setLeaderBuild(null);
       // G: call your people to walk with you, or send them back to their day.
-      if (key === "g") {
-        band.want = !band.want;
-        bandSay("You", band.want ? "Come with me, everyone!" : "Go back to your work. I'll be fine.");
-      }
+      if (key === "g") toggleBand();
       if (key === " ") {
         e.preventDefault();
         jump();

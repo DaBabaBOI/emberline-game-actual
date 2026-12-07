@@ -6,7 +6,7 @@ import { useGame } from "@/components/civ/game-provider";
 import { PixelIcon } from "@/components/civ/pixel-icon";
 import { VillagerTalk } from "./villager-talk";
 import { leader, leaderButtons, leaderStick, setLeaderBuild, setLeaderMenu, setLeaderView, useLeader } from "@/components/civ/world/leader";
-import { band, bandLine, onBandLine } from "@/components/civ/world/band";
+import { band, bandLine, bandWanted, onBandLine, toggleBand } from "@/components/civ/world/band";
 import { hexDistance, worldToAxial } from "@/game/hex";
 import { buildingCost, canAfford, isLit, isUnlocked, placementError, plantError } from "@/game/engine";
 import type { IconId } from "@/game/sprites";
@@ -319,6 +319,7 @@ function RaidCompass() {
 function BandSubtitle() {
   const line = useSyncExternalStore(onBandLine, bandLine, bandLine);
   const size = useSyncExternalStore(onBandLine, () => band.size, () => 0);
+  const wanted = useSyncExternalStore(onBandLine, bandWanted, () => true);
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[8rem] z-[15] flex flex-col items-center gap-1 px-3" data-testid="band-subtitle">
       {line && (
@@ -326,11 +327,16 @@ function BandSubtitle() {
           <span className="text-amber-300">{line.who}:</span> {line.text}
         </p>
       )}
-      {size > 0 && (
-        <span className="font-pixel bg-black/35 px-2 py-0.5 text-[11px] text-white/80" data-testid="band-size">
-          {size} of your people walk with you
-        </span>
-      )}
+      {/* Who walks with you, and the way to change it (G, or tap on a touch
+          screen): so a crowd behind you is never a mystery. */}
+      <button
+        type="button"
+        onClick={toggleBand}
+        className="font-pixel pointer-events-auto bg-black/35 px-2 py-0.5 text-[11px] text-white/80 hover:bg-black/55"
+        data-testid="band-size"
+      >
+        {size > 0 ? `${size} of your people walk with you · Send them back (G)` : wanted ? "Your people will join you as you pass · Walk alone (G)" : "Walking alone · Call your people (G)"}
+      </button>
     </div>
   );
 }
