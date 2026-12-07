@@ -11,7 +11,7 @@ export const UPDATES: Update[] = [
     items: [
       "Rome hits harder: each legionary now fights like three of your warriors (iron against your bronze), and their scouts land in greater numbers. Train more warriors and build walls before they come.",
       "Fixed: the goal line said you were ready for the legion when your defense matched its head count. It now checks against the legion's full attack, the same number the warning banner shows.",
-      "Walking alone as the chief: press G, or click the line under the top bar, to send your people back to work or call them to you again. The game remembers your choice next time.",
+      "Walking alone as the chief: press G, or click the line that says who walks with you, to send your people back to work or call them to you again. The game remembers your choice next time.",
       "New Ultra graphics (Settings): sharper shadows, fuller shading and smoother edges, for strong computers. Fancy and Fast are unchanged.",
       "Hover a low meter to see the best next step to raise it, and a meter's panel opens its list of fixes when it drops below half.",
     ],
