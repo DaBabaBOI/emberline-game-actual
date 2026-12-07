@@ -9,6 +9,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-07",
     items: [
+      "Battles have nerve now: a blow from behind, friends falling nearby or being outnumbered can make fighters break and run, and the chief steadies those nearby. Break their line and the rest may follow. Roman legionaries hold their nerve far longer than raiders. Fights last longer, a bar shows each side's nerve, what happens is told as it happens, and Space pauses the fight while you give orders. Fight as one of yours who is running to turn them back.",
       "Roman scouts look Roman now: when they land ahead of the legion, the battle says so and they come in helmets and red shields. Beating them no longer offers to strike back at a camp, so your warriors stay home for the legion.",
       "Better tents: the gatherers' camp and the War Camp now have proper hide tents, with seams, a painted band, poles crossing at the top, a door flap tied back and pegs in the ground.",
       "You command the battle against the Roman legion now, like any raid: set out your army, send them where you want, or fight as one of them. The legionaries come in helmets with big red shields. Leave it to your warriors and the old way decides: your defense against their attack.",

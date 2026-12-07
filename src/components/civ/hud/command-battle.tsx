@@ -20,6 +20,7 @@ import {
   autoLineup,
   battleResult,
   fieldOf,
+  fighting as stillFighting,
   heightAt,
   inOurZone,
   shoots,
@@ -27,6 +28,7 @@ import {
   stepBattle,
   studied,
   waterAt,
+  type BattleEvent,
   type BattleResult,
   type BattleSim,
   type Field as Ground,
@@ -46,7 +48,8 @@ import { cn } from "@/lib/utils";
 // where they landed (woods, a river, hills, rocks, mud), then press Fight.
 // In the fight, pick fighters (click one, shift-click more, or a whole group)
 // and click the ground to send them there; tell them to hold or charge; or
-// fight as one of them yourself. The engine plays the very same fight, with
+// fight as one of them yourself. Space pauses (orders still work), the
+// fighters' nerve shows for each side, and what happens is told as it does. The engine plays the very same fight, with
 // the very same orders, to take the result.
 
 const NAMES: Record<FighterKind, [string, string]> = {
@@ -92,6 +95,9 @@ export function CommandBattle() {
 }
 
 type Phase = "deploy" | "fight" | "done";
+// A side's state a few times a second: still fighting, running, and nerve (0-100).
+type Side = { fighting: number; running: number; nerve: number };
+type Tally = { us: Side; them: Side; events: BattleEvent[]; t: number };
 
 function BattleScreen() {
   useHoldWorld();
@@ -110,8 +116,17 @@ function BattleScreen() {
   // How the army starts: charging, or holding where they were put.
   const [stance, setStance] = useState<"charge" | "hold">("charge");
   const [speed, setSpeed] = useState(1);
+  // Paused: the fight waits (speed 0) and orders can still be given.
+  const lastSpeed = useRef(1);
+  const paused = speed === 0;
+  const togglePause = () =>
+    setSpeed((sp) => {
+      if (sp === 0) return lastSpeed.current || 1;
+      lastSpeed.current = sp;
+      return 0;
+    });
   const [result, setResult] = useState<BattleResult | null>(null);
-  const [count, setCount] = useState<{ us: number; them: number } | null>(null);
+  const [count, setCount] = useState<Tally | null>(null);
   // Who is picked, and who the player fights as.
   const [picked, setPicked] = useState<number[]>([]);
   const [hero, setHero] = useState<{ id: number; kind: FighterKind } | null>(null);
@@ -153,7 +168,7 @@ function BattleScreen() {
   };
   // A few times a second (from the field): the tally, and the fallen
   // dropped from who is picked (and who you fight as).
-  const tally = (c: { us: number; them: number }) => {
+  const tally = (c: Tally) => {
     setCount(c);
     const s = sim.current;
     if (!s) return;
@@ -190,6 +205,11 @@ function BattleScreen() {
     };
     const down = (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
+      if (key === " ") {
+        e.preventDefault();
+        togglePause();
+        return;
+      }
       if (key === "escape") {
         if (sim.current?.control) letGo();
         else pick([]);
@@ -308,6 +328,8 @@ function BattleScreen() {
 
   const spoils = assault ? kingdomLoot(state, assault.kingdom) : raidSpoils(raid!);
   const fell = result ? Object.entries(result.fell).reduce((n, [k, v]) => n + (k === "chief" ? 0 : (v ?? 0)), 0) : 0;
+  // What is being told, newest first (the last few seconds' news).
+  const news = count ? count.events.filter((e) => count.t - e.t < 9).slice(-4).reverse() : [];
   const enemy = assault ? assault.kingdom : raid?.kingdom;
   const roman = !assault && !!raid?.roman;
   // The legion's scouts land first while the legion is still on its way.
@@ -372,8 +394,9 @@ function BattleScreen() {
           <div className="flex items-center justify-between gap-2">
             <span className="text-base font-semibold md:text-lg">{title}</span>
             {count && (
-              <span className="font-num text-sm">
-                <span className="text-sky-300">Ours {count.us}</span> · <span className="text-red-300">Theirs {count.them}</span>
+              <span className="font-num flex items-center gap-3 text-sm" data-testid="battle-count">
+                <Nerve label="Ours" side={count.us} color="text-sky-300" bar="bg-sky-400" />
+                <Nerve label="Theirs" side={count.them} color="text-red-300" bar="bg-red-400" />
               </span>
             )}
           </div>
@@ -391,11 +414,13 @@ function BattleScreen() {
           {phase === "deploy" && (
             <p className="mt-1 text-[11px] text-white/75">
               Click (or drag) on the blue ground to place the chosen unit · right-click to take one away. Hills give height; trees give cover from arrows but slow you; wade a river only at a ford; rocks
-              block the way and arrows. Hit them from the side or behind; a tight line holds; spearmen stop a charge.
+              block the way and arrows. Hit them from the side or behind; a tight line holds; spearmen stop a charge. Fighters have nerve: a blow from behind, friends falling
+              around them or being outnumbered can make them break and run, and the chief nearby steadies them. Break their nerve and the rest may follow.
             </p>
           )}
           {phase === "fight" && (
             <p className="mt-1 text-[11px] text-white/75" data-testid="battle-hero">
+              {paused && <span className="font-semibold text-amber-300">Paused: give your orders, then press Space. </span>}
               {heroKind ? (
                 <>
                   You are fighting as {heroKind === "chief" ? "the chief" : `${a(NAMES[heroKind][0])} ${NAMES[heroKind][0].toLowerCase()}`}:{" "}
@@ -407,12 +432,27 @@ function BattleScreen() {
                   {sel.length === 1 ? ", or fight as them (F)" : ""}. Esc unpicks.
                 </>
               ) : (
-                <>Click one of your fighters (shift-click for more), or pick a group below, then click where they should go. Drag to look around.</>
+                <>Click one of your fighters (shift-click for more), or pick a group below, then click where they should go. Space pauses. Fight as someone who is running to turn them back. Drag to look around.</>
               )}
             </p>
           )}
         </div>
       </div>
+
+      {/* What is happening, as it happens. */}
+      {phase === "fight" && news.length > 0 && (
+        <div className="pointer-events-none absolute left-3 top-1/3 flex max-w-[260px] flex-col gap-1" data-testid="battle-feed">
+          {news.map((e, i) => (
+            <div
+              key={`${e.t}-${e.text}`}
+              className={cn("pixel-panel-dark font-pixel px-2 py-1 text-xs", e.good ? "text-emerald-200" : "text-red-200")}
+              style={{ opacity: i === 0 ? 1 : 0.85 - i * 0.15 }}
+            >
+              {e.text}
+            </div>
+          ))}
+        </div>
+      )}
 
       {/* Deploying: the roster and the orders. */}
       {phase === "deploy" && (
@@ -508,6 +548,9 @@ function BattleScreen() {
               {hero !== null ? "Let go" : "Fight as"}
             </button>
             <span className="mx-1 h-5 w-px bg-white/20" />
+            <button type="button" onClick={togglePause} className={cn("pixel-btn px-2 py-1", paused ? "bg-amber-400 text-[#2b2119]" : "bg-[#4a3b2e]")} data-testid="battle-pause" title="Pause (Space): orders still work">
+              {paused ? "▶ Go on" : "❚❚ Pause"}
+            </button>
             {[0.5, 1, 2, 4].map((s) => (
               <button key={s} type="button" onClick={() => setSpeed(s)} className={cn("pixel-btn px-2 py-1", speed === s ? "bg-amber-400 text-[#2b2119]" : "bg-[#4a3b2e]")}>
                 {s === 0.5 ? "½" : s}×
@@ -526,7 +569,8 @@ function BattleScreen() {
           <div className="pixel-panel w-full max-w-[420px] p-4 text-center" data-testid="battle-done">
             <div className={cn("font-pixel text-3xl font-bold", result.won ? "text-amber-600" : "text-red-700")}>{result.won ? "Victory!" : "The line broke"}</div>
             <p className="mt-1 text-sm">
-              {fell} of ours fell · {result.theirsFell} of theirs fell{result.fell.chief ? " · the chief was wounded" : ""}
+              {fell} of ours fell{result.oursFled ? `, ${result.oursFled} ran` : ""} · {result.theirsFell} of theirs fell{result.theirsFled ? `, ${result.theirsFled} ran` : ""}
+              {result.fell.chief ? " · the chief was wounded" : ""}
             </p>
             <p className="mt-1 text-sm">{outcome}</p>
             <button
@@ -832,7 +876,7 @@ function Army({
   era: number;
   field: Ground;
   picked: React.RefObject<number[]>;
-  onCount: (c: { us: number; them: number }) => void;
+  onCount: (c: Tally) => void;
   onDone: (s: BattleSim) => void;
 }) {
   const clubs = useRef<Agent[]>([]);
@@ -848,6 +892,7 @@ function Army({
   const pickedMarks = useRef<{ x: number; y: number; z: number; s?: number }[]>([]);
   const heroMarks = useRef<{ x: number; y: number; z: number; s?: number }[]>([]);
   const goalMarks = useRef<{ x: number; y: number; z: number; s?: number }[]>([]);
+  const runMarks = useRef<{ x: number; y: number; z: number; s?: number }[]>([]);
   const sparks = useRef<InstancedMesh>(null);
   const statics = useRef<(Group | null)[]>([]);
   const arrows = useRef<(Group | null)[]>([]);
@@ -863,7 +908,7 @@ function Army({
     const s = sim.current;
     const fighting = phase !== "deploy" && s;
     if (fighting && phase === "fight" && !s.over) {
-      const left = (side: "us" | "them") => s.fighters.filter((f) => f.alive && f.side === side && !FIGHTERS[f.kind].still).length;
+      const left = (side: "us" | "them") => s.fighters.filter((f) => stillFighting(f) && f.side === side).length;
       const slow = Math.min(left("us"), left("them")) <= 1 ? SLOW_MO : 1;
       acc.current += Math.min(delta, 0.1) * speed * slow;
       while (acc.current >= STEP && !s.over) {
@@ -897,6 +942,7 @@ function Army({
     };
     const horses: Mount[] = [];
     const goals: { x: number; y: number; z: number; s?: number }[] = [];
+    const runs: { x: number; y: number; z: number; s?: number }[] = [];
     let si = 0;
     let sparked = 0;
     for (const f of list) {
@@ -913,6 +959,9 @@ function Army({
         for (const c of g.children) c.visible = c.name === f.kind;
         continue;
       }
+      // Run off the field: gone (alive, home again), not lying there.
+      if ("fled" in f && f.fled) continue;
+      const running = "routed" in f && f.routed && f.alive;
       const us = f.side === "us";
       const riding = !!spec.charge;
       // Felled: flung away from the blow, tumbling, then down.
@@ -964,6 +1013,7 @@ function Army({
         spark.updateMatrix();
         sparks.current.setMatrixAt(sparked++, spark.matrix);
       }
+      if (running) runs.push({ x: f.x, y: ground(f.x, f.z), z: f.z, s: riding ? 1.4 : 1 });
       if (f.alive && us && f.goal && !f.holding) goals.push({ x: f.goal.x, y: ground(f.goal.x, f.goal.z), z: f.goal.z, s: 0.6 });
       const group: keyof typeof out = us
         ? f.kind === "spearman"
@@ -1000,6 +1050,7 @@ function Army({
     horsemen.current = out.horseman;
     mounts.current = horses;
     goalMarks.current = goals;
+    runMarks.current = runs;
     // Rings: who is picked, and (gold) who you fight as.
     const at = (id: number) => {
       const f = s?.fighters[id];
@@ -1037,8 +1088,13 @@ function Army({
     // The tally, a few times a second.
     if (s && t - counted.current > 0.25) {
       counted.current = t;
-      const alive = (side: "us" | "them") => s.fighters.filter((f) => f.alive && f.side === side && !FIGHTERS[f.kind].still).length;
-      onCount({ us: alive("us"), them: alive("them") });
+      const side = (who: "us" | "them"): Side => {
+        const mine = s.fighters.filter((f) => f.alive && f.side === who && !FIGHTERS[f.kind].still);
+        const steady = mine.filter((f) => !f.routed);
+        const nerve = steady.length ? steady.reduce((n, f) => n + Math.max(0, f.morale), 0) / steady.length : 0;
+        return { fighting: steady.length, running: mine.length - steady.length, nerve };
+      };
+      onCount({ us: side("us"), them: side("them"), events: [...s.events], t });
     }
   });
 
@@ -1057,6 +1113,8 @@ function Army({
       <Marks marks={pickedMarks} max={44} color="#67e8f9" inner={0.19} outer={0.24} />
       <Marks marks={heroMarks} max={1} color="#fcd34d" inner={0.2} outer={0.28} />
       <Marks marks={goalMarks} max={44} color="#67e8f9" inner={0.05} outer={0.1} opacity={0.6} />
+      {/* Running away: a pale ring (ours can be turned back by fighting as them). */}
+      <Marks marks={runMarks} max={88} color="#f5f5f4" inner={0.15} outer={0.19} opacity={0.75} />
       <instancedMesh ref={sparks} args={[undefined, undefined, 40]} frustumCulled={false} raycast={() => null}>
         <icosahedronGeometry args={[1, 0]} />
         <meshBasicMaterial color="#fff3b0" />
@@ -1124,5 +1182,21 @@ function Army({
         </group>
       ))}
     </>
+  );
+}
+
+// A side in the header: how many still fight (and how many run), and their
+// nerve as a small bar.
+function Nerve({ label, side, color, bar }: { label: string; side: Side; color: string; bar: string }) {
+  return (
+    <span className="flex items-center gap-1.5" title={`${label}: nerve ${Math.round(side.nerve)} of 100`}>
+      <span className={color}>
+        {label} {side.fighting}
+        {side.running > 0 && <span className="text-white/60"> ({side.running} running)</span>}
+      </span>
+      <span className="h-1.5 w-12 overflow-hidden rounded-sm bg-white/15">
+        <span className={cn("block h-full transition-all", bar, side.nerve < 35 && "animate-pulse")} style={{ width: `${Math.min(100, side.nerve)}%` }} />
+      </span>
+    </span>
   );
 }

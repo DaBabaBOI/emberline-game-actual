@@ -24,6 +24,15 @@
 // The raiders come with a plan of their own (a rush, a flanking move, a
 // volley first, or a wedge).
 //
+// Nobody fights to the last by default: each fighter has morale. It drops when
+// they are hurt, when friends fall beside them, when they are hit from the
+// side or behind, and when they are outnumbered; it comes back when the fight
+// moves away from them, and fast near the chief. At nothing, they break and
+// run for their own edge of the field. Runners caught from behind are easy
+// prey; runners who reach the edge leave the fight (alive); runners who get
+// clear, above all past the chief, can rally and come back. A side whose
+// fighters have all fallen or run has lost.
+//
 // The field: x across (-HALF_W to HALF_W), z towards the camera. Our side
 // deploys in z US_ZONE (in front of the camera), the raiders in THEM_ZONE.
 
@@ -62,19 +71,19 @@ export const FIGHTERS: Record<
   FighterKind,
   { hp: number; dmg: number; reach: number; speed: number; cooldown: number; radius: number; still?: boolean; range?: number; shot?: number; charge?: boolean }
 > = {
-  warrior: { hp: 10, dmg: 3, reach: 0.12, speed: 1.0, cooldown: 0.8, radius: 0.13 },
-  spearman: { hp: 10, dmg: 4.2, reach: 0.38, speed: 0.9, cooldown: 0.8, radius: 0.13 },
-  archer: { hp: 8, dmg: 1.2, reach: 0.12, speed: 0.95, cooldown: 1.0, radius: 0.12, range: 3.0, shot: 3.6 },
-  rider: { hp: 15, dmg: 3.6, reach: 0.16, speed: 1.9, cooldown: 0.8, radius: 0.18, charge: true },
-  merc: { hp: 13, dmg: 3.5, reach: 0.13, speed: 1.0, cooldown: 0.75, radius: 0.14 },
-  chief: { hp: 22, dmg: 3.6, reach: 0.14, speed: 1.15, cooldown: 0.7, radius: 0.15 },
-  raider: { hp: 10, dmg: 3, reach: 0.12, speed: 1.05, cooldown: 0.8, radius: 0.13 },
-  brute: { hp: 18, dmg: 4.2, reach: 0.14, speed: 0.8, cooldown: 1.0, radius: 0.16 },
-  torch: { hp: 7, dmg: 3, reach: 0.12, speed: 1.35, cooldown: 0.75, radius: 0.12 },
-  bowman: { hp: 7, dmg: 1.2, reach: 0.12, speed: 0.95, cooldown: 1.2, radius: 0.12, range: 2.6, shot: 2.4 },
-  horseman: { hp: 15, dmg: 3.6, reach: 0.16, speed: 1.8, cooldown: 0.85, radius: 0.18, charge: true },
-  palisade: { hp: 32, dmg: 0, reach: 0, speed: 0, cooldown: 1, radius: 0.2, still: true },
-  tower: { hp: 40, dmg: 0, reach: 0, speed: 0, cooldown: 1.2, radius: 0.28, still: true, range: 3.4, shot: 2.4 },
+  warrior: { hp: 30, dmg: 3, reach: 0.12, speed: 1.0, cooldown: 0.8, radius: 0.13 },
+  spearman: { hp: 30, dmg: 4.2, reach: 0.38, speed: 0.9, cooldown: 0.8, radius: 0.13 },
+  archer: { hp: 24, dmg: 1.2, reach: 0.12, speed: 0.95, cooldown: 1.0, radius: 0.12, range: 3.0, shot: 3.6 },
+  rider: { hp: 45, dmg: 3.6, reach: 0.16, speed: 1.9, cooldown: 0.8, radius: 0.18, charge: true },
+  merc: { hp: 39, dmg: 3.5, reach: 0.13, speed: 1.0, cooldown: 0.75, radius: 0.14 },
+  chief: { hp: 66, dmg: 3.6, reach: 0.14, speed: 1.15, cooldown: 0.7, radius: 0.15 },
+  raider: { hp: 30, dmg: 3, reach: 0.12, speed: 1.05, cooldown: 0.8, radius: 0.13 },
+  brute: { hp: 54, dmg: 4.2, reach: 0.14, speed: 0.8, cooldown: 1.0, radius: 0.16 },
+  torch: { hp: 21, dmg: 3, reach: 0.12, speed: 1.35, cooldown: 0.75, radius: 0.12 },
+  bowman: { hp: 21, dmg: 1.2, reach: 0.12, speed: 0.95, cooldown: 1.2, radius: 0.12, range: 2.6, shot: 2.4 },
+  horseman: { hp: 45, dmg: 3.6, reach: 0.16, speed: 1.8, cooldown: 0.85, radius: 0.18, charge: true },
+  palisade: { hp: 72, dmg: 0, reach: 0, speed: 0, cooldown: 1, radius: 0.2, still: true },
+  tower: { hp: 90, dmg: 0, reach: 0, speed: 0, cooldown: 1.2, radius: 0.28, still: true, range: 3.4, shot: 2.4 },
 };
 
 // Fighters who keep their distance and shoot.
@@ -100,6 +109,63 @@ export const HOLD_RANGE = 1.7;
 export const SALLY = 15;
 // The figure you fight as hits a little harder.
 export const HERO = 1.2;
+// Morale (0 to 100). Lost: `hurt` for a whole life's worth of wounds; `friendFell`
+// when a friend falls within `near` (and `foeFell` gained when a foe does);
+// `side` / `back` more for a blow from there; `outnumbered` a second while the
+// foes within `close` are two or more more than the friends. Gained: `regen` a
+// second with no foe within `calm`; `chief` a second near our chief (within
+// `aura`), who also halves what's lost there. A broken fighter runs; once clear
+// they rally at `rally`. How easily each kind breaks: `steady` (the chief never).
+export const MORALE = {
+  hurt: 80,
+  friendFell: 16,
+  foeFell: 6,
+  near: 1.3,
+  side: 5,
+  back: 12,
+  outnumbered: 7,
+  close: 0.9,
+  regen: 2,
+  calm: 1.4,
+  chief: 10,
+  aura: 1.8,
+  rally: 45,
+  // How long after breaking before they can rally at all (seconds).
+  shaken: 2,
+  // A runner's speed, and how far from the middle the field's edge is.
+  flee: 1.15,
+  edge: 4.4,
+};
+export const STEADY: Record<FighterKind, number> = {
+  warrior: 1,
+  spearman: 0.85,
+  archer: 1.1,
+  rider: 0.9,
+  merc: 0.85,
+  chief: 0,
+  raider: 1,
+  brute: 0.65,
+  torch: 1.35,
+  bowman: 1.2,
+  horseman: 0.9,
+  palisade: 0,
+  tower: 0,
+};
+const PLURAL: Record<FighterKind, string> = {
+  warrior: "warriors",
+  spearman: "spearmen",
+  archer: "archers",
+  rider: "riders",
+  merc: "mercenaries",
+  chief: "chief",
+  raider: "raiders",
+  brute: "brutes",
+  torch: "torch-bearers",
+  bowman: "bowmen",
+  horseman: "horsemen",
+  palisade: "palisades",
+  tower: "towers",
+};
 // Fighters sent somewhere fight anyone who comes this close on the way, and
 // once there, anyone this close to where they stand.
 export const ORDERED = { engage: 0.6, guard: 1.0, spread: 1.3 };
@@ -112,7 +178,7 @@ export const THEM_ZONE: [number, number] = [-3.4, -0.7];
 export const MAX_FIGHTERS = 40;
 export const DT = 0.05;
 // After this long the raiders give up and run.
-export const TIME_LIMIT = 75;
+export const TIME_LIMIT = 120;
 
 // How the raiders fight: all at once; out round the sides; arrows first, the
 // rest waiting; or the brutes leading a wedge.
@@ -247,6 +313,9 @@ export interface BattleSetup {
   themBoost: number;
   tactic?: Tactic;
   biome?: Biome;
+  // How hard each side is to break (1: as usual; less: steadier, like the
+  // Roman legion).
+  discipline?: { us?: number; them?: number };
 }
 
 export interface Fighter {
@@ -279,6 +348,20 @@ export interface Fighter {
   // Sent somewhere (ours, by order): where, and whether they're there.
   goal: { x: number; z: number } | null;
   holding: boolean;
+  // Morale (0 to 100); broken and running (and since when); how long it's
+  // been since any foe was close; gone from the field (ran off it, alive).
+  morale: number;
+  routed: boolean;
+  routedAt: number;
+  calm: number;
+  fled: boolean;
+}
+
+// What happened, for the battle's running story (`good`: good news for us).
+export interface BattleEvent {
+  t: number;
+  good: boolean;
+  text: string;
 }
 
 export interface Arrow {
@@ -316,6 +399,9 @@ export interface BattleSim {
   field: Field;
   // Who the player is fighting as, and which way they're going.
   control: { id: number; dx: number; dz: number } | null;
+  // The running story, and when each kind of news was last told.
+  events: BattleEvent[];
+  told: Record<string, number>;
 }
 
 export function startBattle(setup: BattleSetup): BattleSim {
@@ -348,6 +434,11 @@ export function startBattle(setup: BattleSetup): BattleSim {
       away: 0,
       goal: null,
       holding: false,
+      morale: 100,
+      routed: false,
+      routedAt: -9,
+      calm: 0,
+      fled: false,
     });
   };
   setup.ours.forEach((p) => add(p, "us"));
@@ -363,12 +454,58 @@ export function startBattle(setup: BattleSetup): BattleSim {
     won: false,
     field: fieldOf(setup.seed, setup.biome),
     control: null,
+    events: [],
+    told: {},
   };
+}
+
+// News for the story, at most once every `every` seconds for each `key`.
+function tell(sim: BattleSim, key: string, good: boolean, text: string, every = 8) {
+  if (sim.told[key] !== undefined && sim.t - sim.told[key] < every) return;
+  sim.told[key] = sim.t;
+  sim.events.push({ t: sim.t, good, text });
+  if (sim.events.length > 40) sim.events.shift();
+}
+const ours = (f: Fighter) => f.side === "us";
+// Still in the fight: standing, not broken, not a wall.
+export const fighting = (f: Fighter) => f.alive && !f.routed && !FIGHTERS[f.kind].still;
+// Where a blow comes from, as the one struck sees it.
+function quarter(from: { x: number; z: number }, target: Fighter): "front" | "side" | "back" {
+  const dx = from.x - target.x;
+  const dz = from.z - target.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const facing = (Math.sin(target.heading) * dx + Math.cos(target.heading) * dz) / d;
+  return facing < -0.5 ? "back" : facing < 0.5 ? "side" : "front";
+}
+// How much morale a fighter loses from `amount` (their kind, their side's
+// discipline, and the chief or the hero beside them).
+function shaken(sim: BattleSim, f: Fighter, amount: number) {
+  if (FIGHTERS[f.kind].still || !f.alive) return;
+  const disc = (ours(f) ? sim.setup.discipline?.us : sim.setup.discipline?.them) ?? 1;
+  const hero = sim.control?.id === f.id ? 0.4 : 1;
+  const chief = ours(f) && chiefNear(sim, f) ? 0.5 : 1;
+  f.morale = Math.max(0, f.morale - amount * STEADY[f.kind] * disc * hero * chief);
+}
+function chiefNear(sim: BattleSim, f: Fighter) {
+  if (!ours(f) || f.kind === "chief") return false;
+  return sim.fighters.some((c) => c.kind === "chief" && c.side === f.side && fighting(c) && Math.hypot(c.x - f.x, c.z - f.z) < MORALE.aura);
+}
+// Someone fell: their friends nearby lose heart, their foes nearby take it.
+function fallen(sim: BattleSim, f: Fighter) {
+  for (const o of sim.fighters) {
+    if (!o.alive || o === f || FIGHTERS[o.kind].still) continue;
+    if (Math.hypot(o.x - f.x, o.z - f.z) > MORALE.near) continue;
+    if (o.side === f.side) shaken(sim, o, MORALE.friendFell);
+    else o.morale = Math.min(100, o.morale + MORALE.foeFell);
+  }
+  const fell = sim.fighters.filter((o) => !o.alive && !o.fled && !FIGHTERS[o.kind].still).length;
+  if (fell === 1) tell(sim, "first", !ours(f), ours(f) ? "They draw first blood." : "First blood to us!", 999);
+  if (f.kind === "chief") tell(sim, "chief", false, "The chief is down!", 999);
 }
 
 // Defenders come out once one of them has fallen, or they've waited long enough.
 const sallied = (sim: BattleSim) => sim.t > SALLY || sim.fighters.some((f) => f.side === "them" && !f.alive && !FIGHTERS[f.kind].still);
-const mobileAlive = (sim: BattleSim, side: Side) => sim.fighters.some((f) => f.alive && f.side === side && !FIGHTERS[f.kind].still);
+const mobileAlive = (sim: BattleSim, side: Side) => sim.fighters.some((f) => fighting(f) && f.side === side);
 const isOurs = (sim: BattleSim, id: number) => {
   const f = sim.fighters[id];
   return !!f && f.alive && f.side === "us" && !FIGHTERS[f.kind].still;
@@ -378,10 +515,19 @@ const isOurs = (sim: BattleSim, id: number) => {
 export function applyOrder(sim: BattleSim, o: Order) {
   if (o.kind === "steer") {
     if (o.id < 0) sim.control = null;
-    else if (isOurs(sim, o.id)) sim.control = { id: o.id, dx: Math.sign(o.dx), dz: Math.sign(o.dz) };
+    else if (isOurs(sim, o.id)) {
+      sim.control = { id: o.id, dx: Math.sign(o.dx), dz: Math.sign(o.dz) };
+      // Taking a runner in hand: they turn and stand.
+      const f = sim.fighters[o.id];
+      if (f.routed) Object.assign(f, { routed: false, morale: Math.max(f.morale, 30) });
+    }
     return;
   }
-  const group = o.ids.slice(0, MAX_FIGHTERS * 2).filter((id) => isOurs(sim, id)).map((id) => sim.fighters[id]);
+  // (Runners don't hear orders.)
+  const group = o.ids
+    .slice(0, MAX_FIGHTERS * 2)
+    .filter((id) => isOurs(sim, id) && !sim.fighters[id].routed)
+    .map((id) => sim.fighters[id]);
   if (!group.length) return;
   if (o.kind === "charge") {
     for (const f of group) Object.assign(f, { goal: null, holding: false });
@@ -421,6 +567,8 @@ function pickTarget(sim: BattleSim, f: Fighter) {
     // Our people leave walls and towers alone, unless one is right in their way.
     if (f.side === "us" && FIGHTERS[o.kind].still && d > 0.6) continue;
     if (riding && shoots(o.kind)) d *= 0.7;
+    // Runners are chased only when nobody still fighting is near (riders ride them down).
+    if (o.routed) d = riding ? d * 1.2 : d * 2.5 + 0.5;
     if (d < bestD) {
       bestD = d;
       best = o.id;
@@ -435,16 +583,12 @@ function pickTarget(sim: BattleSim, f: Fighter) {
 function blowFactor(sim: BattleSim, from: Fighter, target: Fighter) {
   let k = 1;
   if (!FIGHTERS[target.kind].still) {
-    const dx = from.x - target.x;
-    const dz = from.z - target.z;
-    const d = Math.hypot(dx, dz) || 1;
-    const facing = (Math.sin(target.heading) * dx + Math.cos(target.heading) * dz) / d;
-    if (facing < -0.5) k *= FLANK.back;
-    else if (facing < 0.5) k *= FLANK.side;
+    const q = quarter(from, target);
+    if (q === "back") k *= FLANK.back;
+    else if (q === "side") k *= FLANK.side;
     else {
       let mates = 0;
-      for (const o of sim.fighters)
-        if (o !== target && o.alive && o.side === target.side && !FIGHTERS[o.kind].still && Math.hypot(o.x - target.x, o.z - target.z) < FLANK.near) mates++;
+      for (const o of sim.fighters) if (o !== target && fighting(o) && o.side === target.side && Math.hypot(o.x - target.x, o.z - target.z) < FLANK.near) mates++;
       if (mates >= FLANK.mates) k *= FLANK.wall;
     }
   }
@@ -457,10 +601,20 @@ function blowFactor(sim: BattleSim, from: Fighter, target: Fighter) {
   return k;
 }
 
-function hit(sim: BattleSim, from: { x: number; z: number }, target: Fighter, dmg: number) {
+function hit(sim: BattleSim, from: { x: number; z: number }, target: Fighter, dmg: number, melee = false) {
   const dealt = dmg * (0.85 + sim.rand() * 0.3);
   target.hp -= dealt;
   target.hurtAt = sim.t;
+  // It hurts the heart as well as the body, more from the side or behind.
+  let fear = (dealt / target.maxHp) * MORALE.hurt;
+  if (melee && !FIGHTERS[target.kind].still && !target.routed) {
+    const q = quarter(from, target);
+    if (q !== "front") {
+      fear += q === "back" ? MORALE.back : MORALE.side;
+      if (q === "back") tell(sim, `behind-${target.side}`, !ours(target), ours(target) ? "They're hitting us from behind!" : "We hit them from behind!", 12);
+    }
+  }
+  shaken(sim, target, fear);
   const dx = target.x - from.x;
   const dz = target.z - from.z;
   const d = Math.hypot(dx, dz) || 1;
@@ -474,6 +628,7 @@ function hit(sim: BattleSim, from: { x: number; z: number }, target: Fighter, dm
     // They fall away from the blow: the harder it was, the further they fly.
     target.heading = Math.atan2(dx, dz);
     target.flung = Math.min(1.4, 0.25 + dealt / 5);
+    if (!FIGHTERS[target.kind].still) fallen(sim, target);
   }
 }
 
@@ -485,7 +640,7 @@ function nearestWithin(sim: BattleSim, f: Fighter, range: number) {
   for (const o of sim.fighters) {
     if (!o.alive || o.side === f.side) continue;
     if (f.side === "us" && FIGHTERS[o.kind].still) continue;
-    const d = Math.hypot(o.x - f.x, o.z - f.z);
+    const d = Math.hypot(o.x - f.x, o.z - f.z) * (o.routed ? 1.5 : 1);
     if (d < bestD) {
       bestD = d;
       best = o;
@@ -563,7 +718,10 @@ export function stepBattle(sim: BattleSim) {
       f.heading = Math.atan2(o.x - f.x, o.z - f.z);
       if (f.cd > 0) return;
       const charge = spec.charge && f.run > CHARGE.run ? CHARGE.dmg : 1;
-      hit(sim, f, o, spec.dmg * Math.sqrt(boost) * extra * charge * blowFactor(sim, f, o));
+      if (charge > 1) tell(sim, `charge-${f.side}`, ours(f), ours(f) ? "Our riders crash into them!" : "Their horsemen crash into us!", 10);
+      if (f.kind === "spearman" && (FIGHTERS[o.kind].charge || o.kind === "brute") && o.run > CHARGE.run * 0.5)
+        tell(sim, `brace-${f.side}`, ours(f), ours(f) ? "Our spears stop their charge!" : "Their spears stop our charge!", 10);
+      hit(sim, f, o, spec.dmg * Math.sqrt(boost) * extra * charge * blowFactor(sim, f, o), true);
       f.struckAt = sim.t;
       f.cd = spec.cooldown;
       f.run = 0;
@@ -581,6 +739,18 @@ export function stepBattle(sim: BattleSim) {
       }
       return true;
     };
+    // Broken: run for our own edge of the field, away from whoever is
+    // close; off the edge, they're gone from the fight (alive).
+    if (f.routed && sim.control?.id !== f.id) {
+      const edge = ours(f) ? MORALE.edge : -MORALE.edge;
+      const foe = nearestWithin(sim, f, 1.2);
+      const dx = foe ? (f.x - foe.x) * 0.6 : 0;
+      const dz = Math.sign(edge - f.z) || 1;
+      move(dx, dz, spec.speed * MORALE.flee);
+      f.heading = Math.atan2(dx, dz);
+      if (Math.abs(f.z) >= MORALE.edge) Object.assign(f, { alive: false, fled: true, diedAt: sim.t, goal: null });
+      continue;
+    }
     // Riders hit and run: after a charge they wheel away, then come again.
     if (f.away > 0 && sim.control?.id !== f.id) {
       f.away -= DT;
@@ -691,6 +861,38 @@ export function stepBattle(sim: BattleSim) {
     const gx = flanker && f.z < o.z - 0.6 && sim.t < 20 ? Math.sign(f.x || 1) * (HALF_W - 0.2) : o.x;
     walkTo(gx, o.z, spec.speed, gx === o.x ? reachOf(o) * 0.9 : 0);
   }
+  // Hearts: outnumbered up close, they waver; with the fight gone from them
+  // (and above all near the chief), they steady; at nothing, they break.
+  for (const f of fighters) {
+    if (!f.alive || FIGHTERS[f.kind].still) continue;
+    let foes = 0;
+    let mates = 0;
+    let foeNear = false;
+    for (const o of fighters) {
+      if (o === f || !fighting(o)) continue;
+      const d = Math.hypot(o.x - f.x, o.z - f.z);
+      if (o.side !== f.side) {
+        if (d < MORALE.close) foes++;
+        if (d < MORALE.calm) foeNear = true;
+      } else if (d < MORALE.close) mates++;
+    }
+    f.calm = foeNear ? 0 : f.calm + DT;
+    const chief = chiefNear(sim, f);
+    if (!f.routed && foes - mates - 1 >= 2) shaken(sim, f, MORALE.outnumbered * DT);
+    if (!foeNear) f.morale = Math.min(100, f.morale + (MORALE.regen + (chief ? MORALE.chief : 0)) * DT);
+    else if (chief && !f.routed) f.morale = Math.min(100, f.morale + MORALE.chief * 0.4 * DT);
+    if (!f.routed && f.morale <= 0 && STEADY[f.kind] > 0 && sim.control?.id !== f.id) {
+      Object.assign(f, { routed: true, routedAt: sim.t, goal: null, holding: false, target: -1, away: 0 });
+      tell(sim, `break-${f.side}-${f.kind}`, !ours(f), ours(f) ? `Our ${PLURAL[f.kind]} are breaking!` : `Their ${PLURAL[f.kind]} break and run!`);
+      const side = fighters.filter((o) => o.side === f.side && !FIGHTERS[o.kind].still && o.kind !== "chief");
+      const gone = side.filter((o) => o.fled || (o.alive && o.routed)).length;
+      if (gone >= Math.max(2, side.length * 0.4)) tell(sim, `line-${f.side}`, !ours(f), ours(f) ? "Our line is breaking!" : "Their line is breaking!", 999);
+    } else if (f.routed && sim.t - f.routedAt > MORALE.shaken && f.morale >= MORALE.rally) {
+      Object.assign(f, { routed: false, calm: 0 });
+      if (chief) tell(sim, "rally", true, "The chief rallies our people!");
+      else tell(sim, `rally-${f.side}`, ours(f), ours(f) ? "Some of ours turn and come back." : "Some of theirs turn and come back.", 10);
+    }
+  }
   // Arrows land (or a palisade just in front of the mark, or a rock on the
   // way, catches them).
   sim.arrows = sim.arrows.filter((a) => {
@@ -767,7 +969,7 @@ export function stepBattle(sim: BattleSim) {
     sim.won = us && !them;
   } else if (sim.t >= TIME_LIMIT) {
     // Time's up: the raiders give up and run if we're still the stronger.
-    const left = (side: Side) => fighters.filter((f) => f.alive && f.side === side && !FIGHTERS[f.kind].still).reduce((s, f) => s + f.hp, 0);
+    const left = (side: Side) => fighters.filter((f) => fighting(f) && f.side === side).reduce((s, f) => s + f.hp, 0);
     sim.over = true;
     sim.won = left("us") >= left("them");
   }
@@ -778,13 +980,25 @@ export interface BattleResult {
   // Our figures that fell, by kind (the chief only gets hurt).
   fell: Partial<Record<FighterKind, number>>;
   theirsFell: number;
+  // Who ran (off the field, or still running at the end), each side.
+  oursFled: number;
+  theirsFled: number;
   seconds: number;
 }
 
 export function battleResult(sim: BattleSim): BattleResult {
   const fell: Partial<Record<FighterKind, number>> = {};
-  for (const f of sim.fighters) if (!f.alive && f.side === "us") fell[f.kind] = (fell[f.kind] ?? 0) + 1;
-  return { won: sim.won, fell, theirsFell: sim.fighters.filter((f) => !f.alive && f.side === "them" && !FIGHTERS[f.kind].still).length, seconds: sim.t };
+  const mobile = sim.fighters.filter((f) => !FIGHTERS[f.kind].still);
+  for (const f of mobile) if (!f.alive && !f.fled && f.side === "us") fell[f.kind] = (fell[f.kind] ?? 0) + 1;
+  const ran = (side: Side) => mobile.filter((f) => f.side === side && (f.fled || (f.alive && f.routed))).length;
+  return {
+    won: sim.won,
+    fell,
+    theirsFell: mobile.filter((f) => !f.alive && !f.fled && f.side === "them").length,
+    oursFled: ran("us"),
+    theirsFled: ran("them"),
+    seconds: sim.t,
+  };
 }
 
 // Carry out the orders given at this step (the battle screen and the engine
