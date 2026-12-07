@@ -129,6 +129,67 @@ function Log({ opacity, position, rotation, length = 0.4, radius = 0.035 }: Mode
   );
 }
 
+// A hide tent: eight hide panels on a frame of poles that cross and stick out
+// at the top, a painted band, the door flap tied back, and pegs at the foot.
+// The front (+z) is the door.
+function HideTent({
+  opacity,
+  radius = 0.26,
+  height = 0.46,
+  hide = "#c8a676",
+  band = "#8a3b2a",
+}: ModelProps & { radius?: number; height?: number; hide?: string; band?: string }) {
+  const slope = Math.atan(radius / height);
+  // How wide the tent is at a height (it narrows to a point).
+  const at = (y: number) => radius * (1 - y / height);
+  // A face, not an edge, faces the front.
+  const turn = Math.PI / 8;
+  const face = Math.cos(Math.PI / 8);
+  const poles = [0.4, 1.6, 2.9, 4.1, 5.3];
+  return (
+    <group>
+      <Part color={hide} opacity={opacity} position={[0, height / 2, 0]} rotation={[0, turn, 0]}>
+        <coneGeometry args={[radius, height, 8]} />
+      </Part>
+      {/* Seams between the hides, along the tent's edges */}
+      {Array.from({ length: 8 }, (_, i) => {
+        const a = (i / 8) * Math.PI * 2 + turn;
+        const r = at(height * 0.45) * 1.01;
+        return (
+          <group key={i} rotation={[0, a, 0]}>
+            <Part color="#9c7c52" opacity={opacity} position={[0, height * 0.45, r]} rotation={[-slope, 0, 0]}>
+              <boxGeometry args={[0.008, Math.hypot(radius, height) * 0.9, 0.006]} />
+            </Part>
+          </group>
+        );
+      })}
+      {/* The painted band low down */}
+      <Part color={band} opacity={opacity} position={[0, height * 0.2, 0]} rotation={[0, turn, 0]}>
+        <cylinderGeometry args={[at(height * 0.26) * 1.02, at(height * 0.14) * 1.02, height * 0.12, 8, 1, true]} />
+      </Part>
+      {/* Poles crossing above the smoke hole */}
+      {poles.map((a) => (
+        <group key={a} rotation={[0, a, 0]}>
+          <Log opacity={opacity} position={[0, height + 0.04, 0.012]} rotation={[0.28, 0, 0]} length={0.16} radius={0.009} />
+        </group>
+      ))}
+      {/* The doorway, and its flap tied back */}
+      <Part color="#2b1d12" opacity={opacity} position={[0, height * 0.16, at(height * 0.16) * face + 0.004]} rotation={[-slope, 0, 0]}>
+        <boxGeometry args={[radius * 0.42, height * 0.3, 0.01]} />
+      </Part>
+      <Part color="#b0905f" opacity={opacity} position={[radius * 0.24, height * 0.17, at(height * 0.17) * face + 0.012]} rotation={[-slope, 0, -0.25]}>
+        <boxGeometry args={[radius * 0.18, height * 0.3, 0.012]} />
+      </Part>
+      {/* Pegs */}
+      {[0.9, 2.4, 3.9, 5.4].map((a) => (
+        <Part key={a} color="#6b4a2b" opacity={opacity} position={[Math.sin(a) * (radius + 0.04), 0.025, Math.cos(a) * (radius + 0.04)]}>
+          <coneGeometry args={[0.012, 0.06, 4]} />
+        </Part>
+      ))}
+    </group>
+  );
+}
+
 function ThatchHut({ opacity, radius = 0.32, height = 0.3, roofColor = "#c9a24d", wallColor = "#8a6440" }: ModelProps & {
   radius?: number;
   height?: number;
@@ -236,12 +297,8 @@ export function HutModel({ opacity }: ModelProps) {
 export function GathererModel({ opacity }: ModelProps) {
   return (
     <group>
-      <group position={[-0.1, 0, -0.1]}>
-        <Part color="#8a6440" opacity={opacity} position={[0, 0.2, 0]} rotation={[0.55, 0, 0]}>
-          <boxGeometry args={[0.55, 0.02, 0.5]} />
-        </Part>
-        <Log opacity={opacity} position={[-0.25, 0.2, 0.12]} rotation={[0, 0, 0]} length={0.42} radius={0.02} />
-        <Log opacity={opacity} position={[0.25, 0.2, 0.12]} rotation={[0, 0, 0]} length={0.42} radius={0.02} />
+      <group position={[-0.12, 0, -0.12]}>
+        <HideTent opacity={opacity} radius={0.24} height={0.44} hide="#c9a77a" band="#6f8a3a" />
       </group>
       {[[0.3, 0.2], [0.18, 0.38], [-0.3, 0.3]].map(([x, z], i) => (
         <group key={i} position={[x, 0, z]}>
@@ -528,13 +585,11 @@ export function WarCampModel({ opacity }: ModelProps) {
           <coneGeometry args={[0.035, 0.28, 5]} />
         </Part>
       ))}
-      <group position={[-0.12, 0, -0.08]}>
-        <Part color="#8c6a4a" opacity={opacity} position={[0, 0.2, 0]}>
-          <coneGeometry args={[0.26, 0.42, 6]} />
-        </Part>
-        <Part color="#2b1d12" opacity={opacity} position={[0, 0.1, 0.19]} rotation={[-0.45, 0, 0]}>
-          <boxGeometry args={[0.1, 0.16, 0.02]} />
-        </Part>
+      <group position={[-0.16, 0, -0.1]} rotation={[0, 0.3, 0]}>
+        <HideTent opacity={opacity} radius={0.24} height={0.46} hide="#b8946a" band="#9b1c1c" />
+      </group>
+      <group position={[-0.2, 0, 0.27]} rotation={[0, 0.9, 0]}>
+        <HideTent opacity={opacity} radius={0.15} height={0.3} hide="#a8845c" band="#9b1c1c" />
       </group>
       <group position={[0.22, 0, 0.12]}>
         {[-0.05, 0, 0.05].map((x, i) => (
