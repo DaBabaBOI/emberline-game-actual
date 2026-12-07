@@ -6846,7 +6846,8 @@ export function goalSteps(state: GameState): { text: string; done: boolean }[] |
     const defense = defenseStrength(state);
     const size = state.legion?.size ?? legionSize(state);
     return [
-      { text: `Defense ${defense} against a legion of about ${size}`, done: defense >= size },
+      // The legion wins unless our defense matches its whole attack, not just its head count.
+      { text: `Defense ${defense} against a legion attack of about ${size * ROMAN_LEGION.strengthEach}`, done: defense >= size * ROMAN_LEGION.strengthEach },
       { text: "Train warriors at the War Camp (Train button)", done: state.soldiers >= Math.min(warriorCap(state), 6) },
       { text: "Learn Hunting Spears and Bronze Weapons: each warrior fights harder", done: state.researched.includes("spears") && state.researched.includes("bronze-arms") },
       { text: "Build Stone Walls: +4 defense each, and they guard what stands behind them", done: (c.walls ?? 0) > 0 },

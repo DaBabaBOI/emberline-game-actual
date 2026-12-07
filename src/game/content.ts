@@ -3815,10 +3815,11 @@ export const WALLS = { reach: 2, shield: 0.6 };
 
 // The Ancient era ends with a Roman legion. Scouts see it coming when the year
 // reaches warningYear; it lands warningTicks later. Each legionary fights like
-// two of your warriors. Size: (base + population / perPeople) × difficulty.
+// `strengthEach` of your warriors (iron against bronze). Size: (base +
+// population / perPeople) × difficulty.
 // The legion: `vanguard` ticks before it lands, a small party of scouts
 // (`vanguardSize` strength) probes the shore first.
-export const ROMAN_LEGION = { warningYear: -1600, warningTicks: 90, strengthEach: 2, base: 9, perPeople: 5, vanguard: 40, vanguardSize: 5 };
+export const ROMAN_LEGION = { warningYear: -1600, warningTicks: 90, strengthEach: 3, base: 9, perPeople: 5, vanguard: 40, vanguardSize: 8 };
 
 // Leaving the Ancient era: beat the Roman legion, research Coinage and grow to
 // this many people.
