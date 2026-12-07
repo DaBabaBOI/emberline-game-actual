@@ -9,6 +9,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-07",
     items: [
+      "Formations and the chief's rally: in a battle, pick a group and put them in a line, a wedge, a shield wall or loose order (keys 1 to 4). A shield wall is slow but hard to break from the front; a wedge charging in scares whoever it hits; loose order takes arrows better. Press R (or Rally!) and everyone near the chief takes heart and runners turn back, once every 20 seconds.",
       "Battles have nerve now: a blow from behind, friends falling nearby or being outnumbered can make fighters break and run, and the chief steadies those nearby. Break their line and the rest may follow. Roman legionaries hold their nerve far longer than raiders. Fights last longer, a bar shows each side's nerve, what happens is told as it happens, and Space pauses the fight while you give orders. Fight as one of yours who is running to turn them back.",
       "Roman scouts look Roman now: when they land ahead of the legion, the battle says so and they come in helmets and red shields. Beating them no longer offers to strike back at a camp, so your warriors stay home for the legion.",
       "Better tents: the gatherers' camp and the War Camp now have proper hide tents, with seams, a painted band, poles crossing at the top, a door flap tied back and pegs in the ground.",

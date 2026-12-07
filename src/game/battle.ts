@@ -169,6 +169,23 @@ const PLURAL: Record<FighterKind, string> = {
 // Fighters sent somewhere fight anyone who comes this close on the way, and
 // once there, anyone this close to where they stand.
 export const ORDERED = { engage: 0.6, guard: 1.0, spread: 1.3 };
+// Formations (ours, by order). Each: the gap between fighters and between
+// ranks; how fast they go; blows from the front and arrows (times this);
+// fear (times this). A shield wall is slow but hard to hurt or scare when
+// shoulder to shoulder (at least `mates` of them within FLANK.near); a wedge
+// drives fear into whoever it hits at a run (`drive`); loose order is quick,
+// and arrows hurt it less. The chief's rally: every one
+// of ours within `reach` takes heart (to at least `to`), runners turn back,
+// and it can be called again after `every` seconds.
+export type Formation = "line" | "wedge" | "wall" | "loose";
+export const FORMS: Record<Formation, { gap: number; rank: number; pace: number; front: number; arrows: number; fear: number }> = {
+  line: { gap: 0.3, rank: 0.32, pace: 1, front: 0.9, arrows: 1, fear: 0.8 },
+  wedge: { gap: 0.3, rank: 0.28, pace: 1, front: 1, arrows: 1, fear: 0.9 },
+  wall: { gap: 0.27, rank: 0.28, pace: 0.6, front: 0.8, arrows: 0.6, fear: 0.8 },
+  loose: { gap: 0.6, rank: 0.55, pace: 1.1, front: 1, arrows: 0.6, fear: 1 },
+};
+export const WEDGE = { drive: 6, run: 0.4 };
+export const RALLY = { reach: 2.2, to: 80, every: 20 };
 
 export const HALF_W = 4.2;
 export const US_ZONE: [number, number] = [0.7, 3.4];
@@ -355,6 +372,8 @@ export interface Fighter {
   routedAt: number;
   calm: number;
   fled: boolean;
+  // The formation they were told to keep (ours), if any.
+  form: Formation | null;
 }
 
 // What happened, for the battle's running story (`good`: good news for us).
@@ -385,7 +404,9 @@ export type Order =
   | { at: number; kind: "steer"; id: number; dx: number; dz: number }
   | { at: number; kind: "move"; ids: number[]; x: number; z: number }
   | { at: number; kind: "hold"; ids: number[] }
-  | { at: number; kind: "charge"; ids: number[] };
+  | { at: number; kind: "charge"; ids: number[] }
+  | { at: number; kind: "form"; ids: number[]; shape: Formation }
+  | { at: number; kind: "rally" };
 
 export interface BattleSim {
   setup: BattleSetup;
@@ -402,6 +423,8 @@ export interface BattleSim {
   // The running story, and when each kind of news was last told.
   events: BattleEvent[];
   told: Record<string, number>;
+  // When the chief last rallied our people.
+  ralliedAt: number;
 }
 
 export function startBattle(setup: BattleSetup): BattleSim {
@@ -439,6 +462,7 @@ export function startBattle(setup: BattleSetup): BattleSim {
       routedAt: -9,
       calm: 0,
       fled: false,
+      form: null,
     });
   };
   setup.ours.forEach((p) => add(p, "us"));
@@ -456,6 +480,7 @@ export function startBattle(setup: BattleSetup): BattleSim {
     control: null,
     events: [],
     told: {},
+    ralliedAt: -99,
   };
 }
 
@@ -484,7 +509,8 @@ function shaken(sim: BattleSim, f: Fighter, amount: number) {
   const disc = (ours(f) ? sim.setup.discipline?.us : sim.setup.discipline?.them) ?? 1;
   const hero = sim.control?.id === f.id ? 0.4 : 1;
   const chief = ours(f) && chiefNear(sim, f) ? 0.5 : 1;
-  f.morale = Math.max(0, f.morale - amount * STEADY[f.kind] * disc * hero * chief);
+  const form = f.form && inForm(sim, f) ? FORMS[f.form].fear : 1;
+  f.morale = Math.max(0, f.morale - amount * STEADY[f.kind] * disc * hero * chief * form);
 }
 function chiefNear(sim: BattleSim, f: Fighter) {
   if (!ours(f) || f.kind === "chief") return false;
@@ -523,6 +549,10 @@ export function applyOrder(sim: BattleSim, o: Order) {
     }
     return;
   }
+  if (o.kind === "rally") {
+    rally(sim);
+    return;
+  }
   // (Runners don't hear orders.)
   const group = o.ids
     .slice(0, MAX_FIGHTERS * 2)
@@ -530,7 +560,12 @@ export function applyOrder(sim: BattleSim, o: Order) {
     .map((id) => sim.fighters[id]);
   if (!group.length) return;
   if (o.kind === "charge") {
-    for (const f of group) Object.assign(f, { goal: null, holding: false });
+    // A wedge keeps its shape's bite as it goes in; other formations break up.
+    for (const f of group) Object.assign(f, { goal: null, holding: false, form: f.form === "wedge" ? "wedge" : null });
+    return;
+  }
+  if (o.kind === "form") {
+    formUp(sim, group, o.shape);
     return;
   }
   if (o.kind === "hold") {
@@ -542,7 +577,8 @@ export function applyOrder(sim: BattleSim, o: Order) {
   const cx = group.reduce((s, f) => s + f.x, 0) / group.length;
   const cz = group.reduce((s, f) => s + f.z, 0) / group.length;
   const spread = Math.max(...group.map((f) => Math.hypot(f.x - cx, f.z - cz)), 0.01);
-  const k = Math.min(1, ORDERED.spread / spread);
+  // (A formation keeps its shape; a loose crowd is drawn in.)
+  const k = group.every((f) => f.form) ? 1 : Math.min(1, ORDERED.spread / spread);
   for (const f of group) {
     let gx = Math.max(-HALF_W, Math.min(HALF_W, o.x + (f.x - cx) * k));
     let gz = Math.max(-4.2, Math.min(4.2, o.z + (f.z - cz) * k));
@@ -590,6 +626,7 @@ function blowFactor(sim: BattleSim, from: Fighter, target: Fighter) {
       let mates = 0;
       for (const o of sim.fighters) if (o !== target && fighting(o) && o.side === target.side && Math.hypot(o.x - target.x, o.z - target.z) < FLANK.near) mates++;
       if (mates >= FLANK.mates) k *= FLANK.wall;
+      if (target.form && inForm(sim, target)) k *= FORMS[target.form].front;
     }
   }
   const up = onHill(sim.field, from);
@@ -602,6 +639,8 @@ function blowFactor(sim: BattleSim, from: Fighter, target: Fighter) {
 }
 
 function hit(sim: BattleSim, from: { x: number; z: number }, target: Fighter, dmg: number, melee = false) {
+  // Shields up, or spread out: arrows do less.
+  if (!melee && target.form && inForm(sim, target)) dmg *= FORMS[target.form].arrows;
   const dealt = dmg * (0.85 + sim.rand() * 0.3);
   target.hp -= dealt;
   target.hurtAt = sim.t;
@@ -699,7 +738,7 @@ export function stepBattle(sim: BattleSim) {
       const d = Math.hypot(dx, dz);
       if (d < 1e-6 || speed <= 0) return;
       const climbing = !onHill(field, f) && onHill(field, { x: f.x + (dx / d) * 0.05, z: f.z + (dz / d) * 0.05 });
-      const step = speed * DT * paceAt(field, f.x, f.z) * (climbing ? GROUND.climb : 1);
+      const step = speed * DT * paceAt(field, f.x, f.z) * (climbing ? GROUND.climb : 1) * (f.form && !f.routed ? FORMS[f.form].pace : 1);
       f.x += (dx / d) * step;
       f.z += (dz / d) * step;
       f.run += step;
@@ -721,6 +760,11 @@ export function stepBattle(sim: BattleSim) {
       if (charge > 1) tell(sim, `charge-${f.side}`, ours(f), ours(f) ? "Our riders crash into them!" : "Their horsemen crash into us!", 10);
       if (f.kind === "spearman" && (FIGHTERS[o.kind].charge || o.kind === "brute") && o.run > CHARGE.run * 0.5)
         tell(sim, `brace-${f.side}`, ours(f), ours(f) ? "Our spears stop their charge!" : "Their spears stop our charge!", 10);
+      // A wedge going in at a run scares whoever it hits.
+      if (f.form === "wedge" && f.run > WEDGE.run && o.alive && !o.routed) {
+        shaken(sim, o, WEDGE.drive);
+        tell(sim, "wedge", true, "Our wedge drives into their line!", 10);
+      }
       hit(sim, f, o, spec.dmg * Math.sqrt(boost) * extra * charge * blowFactor(sim, f, o), true);
       f.struckAt = sim.t;
       f.cd = spec.cooldown;
@@ -882,7 +926,7 @@ export function stepBattle(sim: BattleSim) {
     if (!foeNear) f.morale = Math.min(100, f.morale + (MORALE.regen + (chief ? MORALE.chief : 0)) * DT);
     else if (chief && !f.routed) f.morale = Math.min(100, f.morale + MORALE.chief * 0.4 * DT);
     if (!f.routed && f.morale <= 0 && STEADY[f.kind] > 0 && sim.control?.id !== f.id) {
-      Object.assign(f, { routed: true, routedAt: sim.t, goal: null, holding: false, target: -1, away: 0 });
+      Object.assign(f, { routed: true, routedAt: sim.t, goal: null, holding: false, target: -1, away: 0, form: null });
       tell(sim, `break-${f.side}-${f.kind}`, !ours(f), ours(f) ? `Our ${PLURAL[f.kind]} are breaking!` : `Their ${PLURAL[f.kind]} break and run!`);
       const side = fighters.filter((o) => o.side === f.side && !FIGHTERS[o.kind].still && o.kind !== "chief");
       const gone = side.filter((o) => o.fled || (o.alive && o.routed)).length;
@@ -1003,6 +1047,87 @@ export function battleResult(sim: BattleSim): BattleResult {
 
 // Carry out the orders given at this step (the battle screen and the engine
 // both go through here, so they play the same fight).
+// Our chief's rally (once every RALLY.every seconds, while the chief stands).
+export function rallyReady(sim: BattleSim) {
+  const chief = sim.fighters.find((c) => c.kind === "chief" && c.side === "us" && fighting(c));
+  return !!chief && sim.t - sim.ralliedAt >= RALLY.every;
+}
+function rally(sim: BattleSim) {
+  const chief = sim.fighters.find((c) => c.kind === "chief" && c.side === "us" && fighting(c));
+  if (!chief || sim.t - sim.ralliedAt < RALLY.every) return;
+  sim.ralliedAt = sim.t;
+  let turned = 0;
+  for (const f of sim.fighters) {
+    if (f.side !== "us" || !f.alive || FIGHTERS[f.kind].still || Math.hypot(f.x - chief.x, f.z - chief.z) > RALLY.reach) continue;
+    if (f.routed) {
+      Object.assign(f, { routed: false });
+      turned++;
+    }
+    f.morale = Math.max(f.morale, RALLY.to);
+  }
+  tell(sim, "rally", true, turned ? `The chief calls them back: ${turned} turn and fight!` : "The chief's war cry steadies our people!", 0);
+}
+// Ours, in a formation around where they stand, facing the enemy: the
+// fighters for the front (all but archers) in front, archers behind.
+function formUp(sim: BattleSim, group: Fighter[], shape: Formation) {
+  const spec = FORMS[shape];
+  const cx = group.reduce((n, f) => n + f.x, 0) / group.length;
+  const cz = group.reduce((n, f) => n + f.z, 0) / group.length;
+  // Which way is the enemy (the middle of those still fighting).
+  const foes = sim.fighters.filter((f) => f.side === "them" && fighting(f));
+  let fx = 0;
+  let fz = -1;
+  if (foes.length) {
+    const ex = foes.reduce((n, f) => n + f.x, 0) / foes.length - cx;
+    const ez = foes.reduce((n, f) => n + f.z, 0) / foes.length - cz;
+    const d = Math.hypot(ex, ez);
+    if (d > 0.01) [fx, fz] = [ex / d, ez / d];
+  }
+  // Across the line (to the right as they face the enemy).
+  const ax = -fz;
+  const az = fx;
+  // The slots, as (across, ahead) pairs from the middle, front first.
+  const n = group.length;
+  const slots: [number, number][] = [];
+  if (shape === "wedge") {
+    for (let row = 0; slots.length < n; row++) for (let i = 0; i <= row && slots.length < n; i++) slots.push([(i - row / 2) * spec.gap, -row * spec.rank]);
+  } else {
+    const ranks = shape === "wall" ? Math.max(1, Math.ceil(n / 10)) : n > 8 ? 2 : 1;
+    const per = Math.ceil(n / ranks);
+    for (let r = 0; r < ranks; r++) {
+      const here = Math.min(per, n - r * per);
+      for (let i = 0; i < here; i++) slots.push([(i - (here - 1) / 2) * spec.gap, -r * spec.rank]);
+    }
+  }
+  const depth = Math.min(...slots.map((p) => p[1]));
+  // Front-line fighters take the front slots; across, each keeps their side.
+  const order = [...group].sort((a, b) => Number(a.kind === "archer") - Number(b.kind === "archer"));
+  const across = (f: Fighter) => (f.x - cx) * ax + (f.z - cz) * az;
+  for (let i = 0; i < order.length; ) {
+    const ahead = slots[i][1];
+    let j = i;
+    while (j < order.length && slots[j][1] === ahead) j++;
+    const who = order.slice(i, j).sort((a, b) => across(a) - across(b));
+    const row = slots.slice(i, j).sort((a, b) => a[0] - b[0]);
+    who.forEach((f, k) => {
+      const [u, v] = row[k];
+      const w = v - depth / 2;
+      let gx = Math.max(-HALF_W, Math.min(HALF_W, cx + ax * u + fx * w));
+      let gz = Math.max(-4.2, Math.min(4.2, cz + az * u + fz * w));
+      if (!canStand(sim.field, gx, gz)) [gx, gz] = [f.x, f.z];
+      Object.assign(f, { goal: { x: gx, z: gz }, holding: true, form: shape });
+    });
+    i = j;
+  }
+}
+// Standing in formation with friends close (for a shield wall's cover).
+function inForm(sim: BattleSim, f: Fighter) {
+  if (!f.form || f.routed) return false;
+  if (f.form !== "wall") return true;
+  let mates = 0;
+  for (const o of sim.fighters) if (o !== f && o.form === "wall" && fighting(o) && o.side === f.side && Math.hypot(o.x - f.x, o.z - f.z) < FLANK.near) mates++;
+  return mates >= FLANK.mates;
+}
 export function applyOrders(sim: BattleSim, orders: Order[], from: number) {
   let k = from;
   while (k < orders.length && orders[k].at <= sim.steps) applyOrder(sim, orders[k++]);

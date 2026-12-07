@@ -13,6 +13,7 @@ import {
   BIOMES,
   FIGHTERS,
   HALF_W,
+  RALLY,
   TACTICS,
   THEM_ZONE,
   US_ZONE,
@@ -23,6 +24,7 @@ import {
   fighting as stillFighting,
   heightAt,
   inOurZone,
+  rallyReady,
   shoots,
   startBattle,
   stepBattle,
@@ -33,6 +35,7 @@ import {
   type BattleSim,
   type Field as Ground,
   type FighterKind,
+  type Formation,
   type Order,
   type Placed,
 } from "@/game/battle";
@@ -48,7 +51,8 @@ import { cn } from "@/lib/utils";
 // where they landed (woods, a river, hills, rocks, mud), then press Fight.
 // In the fight, pick fighters (click one, shift-click more, or a whole group)
 // and click the ground to send them there; tell them to hold or charge; or
-// fight as one of them yourself. Space pauses (orders still work), the
+// fight as one of them yourself; put them in a formation (line, wedge,
+// shield wall, loose); have the chief rally everyone near. Space pauses (orders still work), the
 // fighters' nerve shows for each side, and what happens is told as it does. The engine plays the very same fight, with
 // the very same orders, to take the result.
 
@@ -80,6 +84,13 @@ const ICONS: Partial<Record<FighterKind, IconId>> = {
 const OURS: FighterKind[] = ["warrior", "spearman", "archer", "rider", "merc", "chief", "palisade", "tower"];
 const MOBILE: FighterKind[] = ["warrior", "spearman", "archer", "rider", "merc", "chief"];
 const STEP = 0.05;
+// Formations: the key, the name, and what it's for.
+const SHAPES: { shape: Formation; key: string; name: string; hint: string }[] = [
+  { shape: "line", key: "1", name: "Line", hint: "A steady line: a little harder to hurt or scare from the front." },
+  { shape: "wedge", key: "2", name: "Wedge", hint: "A wedge: charge with it (C) and it drives fear into whoever it hits." },
+  { shape: "wall", key: "3", name: "Shield wall", hint: "Shoulder to shoulder: slow, but blows from the front, arrows and fear hurt them less." },
+  { shape: "loose", key: "4", name: "Loose", hint: "Spread out: quick, and arrows hurt them less, but nobody covers anyone." },
+];
 // An order as given (the step it starts at is added).
 type Bare<T> = T extends unknown ? Omit<T, "at"> : never;
 type Given = Bare<Order>;
@@ -97,7 +108,8 @@ export function CommandBattle() {
 type Phase = "deploy" | "fight" | "done";
 // A side's state a few times a second: still fighting, running, and nerve (0-100).
 type Side = { fighting: number; running: number; nerve: number };
-type Tally = { us: Side; them: Side; events: BattleEvent[]; t: number };
+// `rally`: seconds until the chief can rally again (0: now; -1: no chief standing).
+type Tally = { us: Side; them: Side; events: BattleEvent[]; t: number; rally: number };
 
 function BattleScreen() {
   useHoldWorld();
@@ -180,6 +192,13 @@ function BattleScreen() {
     give({ kind: "steer", id: -1, dx: 0, dz: 0 });
     setHero(null);
   };
+  // The chief's rally (every RALLY.every seconds).
+  const rally = () => {
+    const s = sim.current;
+    if (!s || !rallyReady(s)) return;
+    give({ kind: "rally" });
+    playSfx("battle");
+  };
 
   // Keys in the fight: WASD or arrows steer the one you fight as; F fights as
   // the one picked; H holds, C charges; Esc lets go, then unpicks.
@@ -223,6 +242,12 @@ function BattleScreen() {
         return;
       }
       const sel = alive(pickedRef.current);
+      if (key === "r") {
+        rally();
+        return;
+      }
+      const shape = SHAPES.find((p) => p.key === key);
+      if (shape && sel.length >= 2) give({ kind: "form", ids: sel, shape: shape.shape });
       if (key === "f" && sel.length === 1) fightAs(sel[0]);
       if (key === "h" && sel.length) give({ kind: "hold", ids: sel });
       if (key === "c" && sel.length) give({ kind: "charge", ids: sel });
@@ -364,6 +389,10 @@ function BattleScreen() {
   const lessons = assault || !raid ? 0 : studied(field.biome, raid.kingdom || raid.roman ? "army" : (raid.kind ?? "party"), state.era);
   const sel = phase === "fight" ? picked : [];
   const heroKind = hero?.kind;
+  // (Read a few times a second, as the tally comes in.)
+  const rallyIn = count?.rally ?? -1;
+  const canRally = phase === "fight" && rallyIn === 0;
+  const hasChief = (roster.chief ?? 0) > 0;
   const groups = MOBILE.filter((k) => (roster[k] ?? 0) > 0);
   const a = (word: string) => (/^[aeiou]/i.test(word) ? "an" : "a");
 
@@ -415,7 +444,8 @@ function BattleScreen() {
             <p className="mt-1 text-[11px] text-white/75">
               Click (or drag) on the blue ground to place the chosen unit · right-click to take one away. Hills give height; trees give cover from arrows but slow you; wade a river only at a ford; rocks
               block the way and arrows. Hit them from the side or behind; a tight line holds; spearmen stop a charge. Fighters have nerve: a blow from behind, friends falling
-              around them or being outnumbered can make them break and run, and the chief nearby steadies them. Break their nerve and the rest may follow.
+              around them or being outnumbered can make them break and run, and the chief nearby steadies them. Break their nerve and the rest may follow. In the fight, put a group in a line, a wedge, a shield wall or loose order (1 to 4), and
+              have the chief rally everyone near (R).
             </p>
           )}
           {phase === "fight" && (
@@ -429,7 +459,7 @@ function BattleScreen() {
               ) : sel.length ? (
                 <>
                   {sel.length} picked: <span className="text-amber-200">click the ground to send them there</span> (they hold that spot), or Hold (H) or Charge (C)
-                  {sel.length === 1 ? ", or fight as them (F)" : ""}. Esc unpicks.
+                  {sel.length === 1 ? ", or fight as them (F)" : ", or put them in a formation (1 to 4)"}. Esc unpicks.
                 </>
               ) : (
                 <>Click one of your fighters (shift-click for more), or pick a group below, then click where they should go. Space pauses. Fight as someone who is running to turn them back. Drag to look around.</>
@@ -547,6 +577,32 @@ function BattleScreen() {
             >
               {hero !== null ? "Let go" : "Fight as"}
             </button>
+            <span className="mx-1 h-5 w-px bg-white/20" />
+            {SHAPES.map((p) => (
+              <button
+                key={p.shape}
+                type="button"
+                disabled={sel.length < 2}
+                onClick={() => give({ kind: "form", ids: sel, shape: p.shape })}
+                className="pixel-btn bg-[#3f5a6b] px-2 py-1 disabled:opacity-40"
+                title={`${p.hint} (${p.key})`}
+                data-testid={`form-${p.shape}`}
+              >
+                {p.name}
+              </button>
+            ))}
+            {hasChief && (
+              <button
+                type="button"
+                disabled={!canRally}
+                onClick={rally}
+                className="pixel-btn bg-purple-700 px-2 py-1 disabled:opacity-40"
+                title="The chief's war cry: everyone of ours near the chief takes heart, and runners turn back (R)."
+                data-testid="order-rally"
+              >
+                {rallyIn > 0 ? `Rally in ${rallyIn}s` : "Rally! (R)"}
+              </button>
+            )}
             <span className="mx-1 h-5 w-px bg-white/20" />
             <button type="button" onClick={togglePause} className={cn("pixel-btn px-2 py-1", paused ? "bg-amber-400 text-[#2b2119]" : "bg-[#4a3b2e]")} data-testid="battle-pause" title="Pause (Space): orders still work">
               {paused ? "▶ Go on" : "❚❚ Pause"}
@@ -1094,7 +1150,8 @@ function Army({
         const nerve = steady.length ? steady.reduce((n, f) => n + Math.max(0, f.morale), 0) / steady.length : 0;
         return { fighting: steady.length, running: mine.length - steady.length, nerve };
       };
-      onCount({ us: side("us"), them: side("them"), events: [...s.events], t });
+      const rally = rallyReady(s) ? 0 : s.fighters.some((c) => c.kind === "chief" && c.side === "us" && stillFighting(c)) ? Math.max(1, Math.ceil(RALLY.every - (t - s.ralliedAt))) : -1;
+      onCount({ us: side("us"), them: side("them"), events: [...s.events], t, rally });
     }
   });
 
