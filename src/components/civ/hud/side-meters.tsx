@@ -75,6 +75,9 @@ function MeterButton({
   const roofless = meter === "happiness" ? homelessMood(state) : 0;
   const trend = land ? sustainabilityTrend(state) : 0;
   const strip = !tip;
+  // The one change that would help this meter most, shown on hover (only
+  // when the meter is low enough to need it), so the next step is never a guess.
+  const best = tip && value < 70 ? meterFixes(state, meter)[0] : undefined;
   return (
     <div
       role="button"
@@ -135,13 +138,18 @@ function MeterButton({
         <span
           className={cn(
             "pixel-panel-dark pointer-events-none absolute top-1/2 hidden -translate-y-1/2 px-2 py-1 text-xs group-hover:block",
-            meter === "food" || grief > 0 || roofless > 0 ? "w-60" : "whitespace-nowrap",
+            meter === "food" || grief > 0 || roofless > 0 || best ? "w-60" : "whitespace-nowrap",
             tip === "left" ? "left-12" : "right-12",
           )}
           data-testid={meter === "food" ? "food-meter-tip" : undefined}
         >
           {m.label}: {value}/100 (click to see why)
           {meter === "food" && <span className="mt-1 block text-white/70">{foodMeterNote(state)}</span>}
+          {best && (
+            <span className="mt-1 block text-emerald-300" data-testid={`${meter}-best-fix`}>
+              Best next step (+{Math.round(best.gain)}): {best.fix}
+            </span>
+          )}
           {roofless > 0 && (
             <span className="mt-1 block text-red-300" data-testid="roof-note">
               No roof: −{roofless}. {homelessCount(state)} sleeping out in the cold. Build homes.
@@ -196,7 +204,8 @@ function MeterPanel({ meter, place, onClose }: { meter: MeterKey; place: "left" 
   const parts = meterBreakdown(state, meter).filter((p) => !(land && p.value === 100));
   const fixes = meterFixes(state, meter);
   const trend = sustainabilityTrend(state);
-  const [fixing, setFixing] = useState(false);
+  // A low meter opens on what to fix; a healthy one on its causes.
+  const [fixing, setFixing] = useState(() => fixes.length > 0 && state.meters[meter] < 50);
   const id = (name: string) => (land ? `sustain-${name}` : `meter-${name}`);
   return (
     <div
