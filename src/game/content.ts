@@ -3562,6 +3562,29 @@ export const SPOILS: Record<RaidKind, Partial<Resources>> = {
 // of those sent fall, raids keep away `peace` ticks longer and spirits lift
 // (`happiness`). Lost: `losses.lost` fall, spirits sink (`sadness`) and the
 // raiders come back `angry` ticks sooner.
+// Prisoners of war (Medieval & Renaissance on): enemies caught after we win a
+// fight. While held they eat; then they are ransomed (only a kingdom pays),
+// put to work for a while, or set free.
+export const POWS = {
+  era: 3,
+  // Left to the warriors (no command): this share of the raiders is caught.
+  caught: 0.3,
+  // Food a prisoner eats each tick while held.
+  upkeep: 0.12,
+  // Coins per prisoner for a ransom, by era (a kingdom pays to get them back).
+  ransom: [0, 0, 0, 14, 22, 30],
+  // Kept working this many ticks (then sent home), making wood and stone each
+  // tick; a few slip away now and then.
+  workTicks: 150,
+  work: { wood: 0.12, stone: 0.12 },
+  escape: 0.006,
+  // How our people and theirs take each choice.
+  happiness: { work: -3, free: 4 },
+  mood: { ransom: 6, free: 12 },
+  // Set free, raiders with no kingdom to go home to may stay as our people.
+  stay: 0.4,
+};
+
 export const STRIKE = {
   offerTicks: 45,
   minWarriors: 3,

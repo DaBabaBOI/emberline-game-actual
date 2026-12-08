@@ -622,6 +622,9 @@ export interface GameState {
   // them with spears; home at `back`).
   strikeOffer?: { until: number; strength: number; fromTile: number } | null;
   strike?: { start: number; back: number; sent: number; spears: number; strength: number; fromTile: number } | null;
+  // Prisoners of war: how many, whose (a kingdom, or raiders/rivals with none),
+  // since when, and (put to work) until when.
+  pows?: { count: number; kingdom?: KingdomId; from: string; at: number; workUntil?: number } | null;
   // People caught in the last wildfire: where they fell and when (for the 3D scene).
   fireVictims?: { tile: number; tick: number }[];
   // Total forest growth near the village when the game began (100% Sustainability).

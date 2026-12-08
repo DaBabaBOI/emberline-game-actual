@@ -7,7 +7,7 @@ import { playShot } from "./letterbox";
 import { playSfx } from "@/lib/audio";
 import { useWide } from "@/lib/use-compact";
 import { setTimeOfDay } from "./time-of-day";
-import { AFTER_STEPS, DISASTERS, DISCOVERIES, DROUGHT, ERA_INTROS, ERAS, EVENTS, LESSONS, RAID_KINDS, RAID_RESPONSE, ROMAN_LEGION, STRIKE, TREE_BY_ID, TUTORIAL, TUTORIAL_FAREWELL } from "@/game/content";
+import { AFTER_STEPS, DISASTERS, DISCOVERIES, DROUGHT, ERA_INTROS, ERAS, EVENTS, LESSONS, POWS, RAID_KINDS, RAID_RESPONSE, ROMAN_LEGION, STRIKE, TREE_BY_ID, TUTORIAL, TUTORIAL_FAREWELL } from "@/game/content";
 import {
   canAfford,
   countBuildings,
@@ -17,6 +17,8 @@ import {
   inDrought,
   kingdomName,
   MOMENT_IDS,
+  perSecond,
+  powRansom,
   rainfall,
   canCommand,
   secs,
@@ -509,6 +511,71 @@ function StrikeCard() {
   );
 }
 
+// Prisoners of war after a fight we won: ransom them (a kingdom pays), put
+// them to work for a while, or set them free.
+function PowsCard() {
+  const { state, dispatch } = useGame();
+  const p = state.pows!;
+  const coins = powRansom(state);
+  const money = ERAS[state.era].currency.toLowerCase();
+  const food = Math.round(perSecond(p.count * POWS.upkeep) * 10) / 10;
+  const history =
+    state.era >= 4
+      ? "The Geneva Conventions say prisoners of war must be fed, treated fairly and sent home when the fighting ends."
+      : "In the Middle Ages a captured soldier was often ransomed: their lord paid to have them back.";
+  return (
+    <div className="pointer-events-none flex w-full justify-center">
+      <div className="pixel-panel-dark font-pixel w-full max-w-[560px] px-4 py-2 text-sm text-white" data-testid="pows-card">
+        <div className="flex items-center gap-2 font-semibold">
+          <PixelIcon name="spear" size={18} />
+          {p.count} prisoner{p.count === 1 ? "" : "s"} of war ({p.from}). What now?
+        </div>
+        <p className="mt-1 text-xs text-white/80">
+          They eat {food} food a second while we hold them. {history}
+        </p>
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {p.kingdom && (
+            <button
+              type="button"
+              disabled={!coins}
+              onClick={() => {
+                playSfx("sell");
+                dispatch({ type: "pows", choice: "ransom" });
+              }}
+              className="pixel-btn pointer-events-auto bg-amber-800 px-3 py-1 text-xs hover:bg-amber-700 disabled:opacity-40"
+              data-testid="pows-ransom"
+            >
+              Ransom: +{coins} {money}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              playSfx("build");
+              dispatch({ type: "pows", choice: "work" });
+            }}
+            className="pixel-btn pointer-events-auto bg-[#4a3b2e] px-3 py-1 text-xs hover:bg-[#5a4a3a]"
+            data-testid="pows-work"
+          >
+            Put to work: wood and stone, people a little unhappy
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              playSfx("event");
+              dispatch({ type: "pows", choice: "free" });
+            }}
+            className="pixel-btn pointer-events-auto bg-emerald-800 px-3 py-1 text-xs hover:bg-emerald-700"
+            data-testid="pows-free"
+          >
+            {p.kingdom ? `Set free: ${p.from} warms to us` : "Set free: some may stay with us"}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // Our warriors are away burning the raiders' camp.
 function StrikeAway() {
   const { state } = useGame();
@@ -529,6 +596,7 @@ export function RaidBanner() {
   const { state, dispatch } = useGame();
   if (state.strikeOffer && !state.raid && state.tick <= state.strikeOffer.until) return <StrikeCard />;
   if (state.strike && !state.raid) return <StrikeAway />;
+  if (state.pows && !state.pows.workUntil && !state.raid) return <PowsCard />;
   if (state.climate && !state.raid) return <ClimateBanner />;
   if (state.tipping && !state.raid) return <TippingBanner />;
   if (state.rebellion && !state.raid) return <RebellionBanner />;

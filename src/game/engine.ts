@@ -13,6 +13,7 @@ import {
   RAID_RESPONSE,
   SPOILS,
   STRIKE,
+  POWS,
   WATCH_FIRE,
   EVENT_GAP,
   RAID_GAP,
@@ -278,6 +279,8 @@ export type Action =
   | { type: "raidResponse"; choice: RaidResponse }
   // After beating raiders: burn their camp (go), or let them go.
   | { type: "strikeBack"; go: boolean }
+  // Prisoners of war: ransom them, put them to work, or set them free.
+  | { type: "pows"; choice: "ransom" | "work" | "free" }
   // A commanded battle: where the player put the army (the fight is played
   // out from that), or leave it to the warriors after all.
   | { type: "commandBattle"; placements: Placed[]; orders?: Order[] }
@@ -5045,7 +5048,7 @@ function tickOnce(state: GameState): GameState {
   // No raids or events while a new player is still learning.
   // Build to Last keeps to its three problems: no disasters, rebellions or kingdoms.
   const last = next.mode === "last";
-  if (!inTutorial) next = last ? next : updateTipping(updateClimate(updateRebellion(updatePlague(updateDisasters(updateDrought(updateLegion(updateRaids(updateStrike(next)))))))));
+  if (!inTutorial) next = last ? next : updateTipping(updateClimate(updateRebellion(updatePlague(updateDisasters(updateDrought(updateLegion(updateRaids(updatePows(updateStrike(next))))))))));
   next = updateLast(next);
   next = updateHunters(next);
   next = updateCarbon(next);
@@ -6228,7 +6231,7 @@ function updateStrike(state: GameState): GameState {
 
 // The village held: `losses` warriors fell (`spears` of them spearmen).
 // What the raiders left behind, and (raiders from the sea) a chance to strike back.
-function raidWon(state: GameState, raid: Raid, losses: number, spears: number, showFight: boolean, how = ""): GameState {
+function raidWon(state: GameState, raid: Raid, losses: number, spears: number, showFight: boolean, how = "", taken?: number): GameState {
   const won = bumpStats(state, (st) => {
     st.raidsWon += 1;
     st.deaths.battle += losses;
@@ -6238,7 +6241,7 @@ function raidWon(state: GameState, raid: Raid, losses: number, spears: number, s
   // No striking back while the Roman legion is on its way: its scouts have no camp
   // to burn, and the warriors must be home when it lands.
   const offer = !raid.kingdom && !raid.rival && !state.legion && state.era <= 2 && soldiers >= STRIKE.minWarriors;
-  return {
+  const next: GameState = {
     ...won,
     raid: null,
     battle: showFight ? { ...raidBattle(state, raid), spoils } : null,
@@ -6249,6 +6252,58 @@ function raidWon(state: GameState, raid: Raid, losses: number, spears: number, s
     kingdoms: raid.kingdom ? changeMood(state, { [raid.kingdom]: DIPLOMACY.raidWonMood }).kingdoms : state.kingdoms,
     modifiers: { ...state.modifiers, happiness: state.modifiers.happiness + 6 },
     log: [`${how}Raiders driven off!${losses ? ` ${losses} warrior${losses > 1 ? "s" : ""} fell.` : ""} They left behind ${amountText(state, spoils)}.`, ...state.log].slice(0, 30),
+  };
+  const caught = taken ?? Math.round(raid.strength * POWS.caught * (0.7 + mulberry32(state.seed + raid.startTick * 37)() * 0.6));
+  return raid.rival ? next : takePrisoners(next, caught, raid.kingdom, raid.kingdom ? kingdomName(state, raid.kingdom) : "raiders");
+}
+
+// Prisoners of war (Medieval on): those caught after a fight we won.
+export function powsOn(state: GameState) {
+  return state.era >= POWS.era && !state.mp;
+}
+// Prisoners from a won fight: the broken ones still on the field, some of the
+// wounded among the fallen, and a few of those who ran, as many as they stand for.
+export function caughtIn(result: { theirsTaken: number; theirsFell: number; theirsFled: number }, scale: number) {
+  return Math.round((result.theirsTaken + result.theirsFell * 0.3 + Math.max(0, result.theirsFled - result.theirsTaken) * 0.2) * scale);
+}
+function takePrisoners(state: GameState, count: number, kingdom: KingdomId | undefined, from: string): GameState {
+  if (!powsOn(state) || count <= 0) return state;
+  const held = state.pows && !state.pows.workUntil ? state.pows : null;
+  // More from the same people join those held; from someone else, a new lot.
+  const same = held && held.kingdom === kingdom;
+  const pows = { count: (same ? held.count : 0) + count, kingdom, from, at: state.tick };
+  return {
+    ...state,
+    pows: held && !same ? { ...pows, count: held.count + count, kingdom: undefined, from: "several enemies" } : pows,
+    log: [`We took ${count} prisoner${count === 1 ? "" : "s"}. Decide what to do with them: they eat while we hold them.`, ...state.log].slice(0, 30),
+  };
+}
+// What a ransom brings (only a kingdom pays to have its people back).
+export function powRansom(state: GameState) {
+  const p = state.pows;
+  if (!p?.kingdom || p.workUntil) return 0;
+  return p.count * POWS.ransom[Math.min(state.era, POWS.ransom.length - 1)];
+}
+// Held prisoners eat; put to work they make wood and stone, now and then one
+// slips away, and when their time is done they go home.
+function updatePows(state: GameState): GameState {
+  const p = state.pows;
+  if (!p) return state;
+  if (!p.workUntil) {
+    const food = p.count * POWS.upkeep;
+    if (state.resources.food >= food) return { ...state, resources: { ...state.resources, food: state.resources.food - food } };
+    // Nothing left to feed them: they have to be let go.
+    return { ...state, pows: null, log: [`We had no food for the prisoners, so we let them go.`, ...state.log].slice(0, 30) };
+  }
+  if (state.tick >= p.workUntil) return { ...state, pows: null, log: [`The prisoners' work is done, and they have been sent home.`, ...state.log].slice(0, 30) };
+  const run = mulberry32(state.seed + state.tick * 41)() < POWS.escape * p.count ? 1 : 0;
+  const made = { wood: p.count * POWS.work.wood, stone: p.count * POWS.work.stone };
+  const count = p.count - run;
+  return {
+    ...state,
+    resources: gain(state.resources, made),
+    pows: count > 0 ? { ...p, count } : null,
+    log: run ? [`A prisoner slipped away in the night.`, ...state.log].slice(0, 30) : state.log,
   };
 }
 
@@ -7670,7 +7725,8 @@ function step(state: GameState, action: Action): GameState {
         riders: ridersOf(state) - riders,
         mercs: state.mercs && result.won ? { ...state.mercs, count: Math.max(0, mercsOf(state) - mercs) } : state.mercs && a.mode === "conquer" ? null : state.mercs,
       };
-      const after = a.mode === "raid" ? raidKingdom(done, a.kingdom, { won: result.won, fell }) : conquer(done, a.kingdom, { won: result.won, fell });
+      const fought = a.mode === "raid" ? raidKingdom(done, a.kingdom, { won: result.won, fell }) : conquer(done, a.kingdom, { won: result.won, fell });
+      const after = result.won ? takePrisoners(fought, caughtIn(result, scale), a.kingdom, kingdomName(state, a.kingdom)) : fought;
       return breakPeace({ ...after, log: [`You led the attack${result.fell.chief ? "; the chief was wounded, but will mend" : ""}.`, ...after.log].slice(0, 30) }, a.kingdom);
     }
 
@@ -8103,11 +8159,49 @@ function step(state: GameState, action: Action): GameState {
         const note = result.won ? `You led the fight. ${hurt}` : `You led the fight, but the line broke. ${hurt}`;
         return withMeters(resolveLegion(after, { won: result.won, lost: losses, theirsLost, note }));
       }
+      const each = raid.strength / Math.max(1, setup.theirs.length);
       return withMeters(
         result.won
-          ? raidWon(after, raid, losses, spears, false, `You led the fight. ${hurt}`)
+          ? raidWon(after, raid, losses, spears, false, `You led the fight. ${hurt}`, caughtIn(result, each))
           : raidLost(after, raid, losses, spears, false, `You led the fight, but the line broke. ${hurt}`),
       );
+    }
+
+    case "pows": {
+      const p = state.pows;
+      if (!p || p.workUntil) return state;
+      if (action.choice === "ransom") {
+        const coins = powRansom(state);
+        if (!coins || !p.kingdom) return state;
+        const pleased = changeMood(state, { [p.kingdom]: POWS.mood.ransom });
+        return withMeters({
+          ...pleased,
+          pows: null,
+          resources: gain(state.resources, { currency: coins }),
+          log: [`${capital(p.from)} paid ${coins} ${ERAS[state.era].currency.toLowerCase()} to have their ${p.count} people back.`, ...state.log].slice(0, 30),
+        });
+      }
+      if (action.choice === "work") {
+        return withMeters({
+          ...state,
+          pows: { ...p, workUntil: state.tick + POWS.workTicks },
+          modifiers: { ...state.modifiers, happiness: state.modifiers.happiness + POWS.happiness.work },
+          log: [`The ${p.count} prisoners are put to work cutting wood and stone, then they go home.`, ...state.log].slice(0, 30),
+        });
+      }
+      // Set free: their people are grateful; raiders with nowhere to go may stay.
+      const stay = p.kingdom ? 0 : Math.floor(p.count * POWS.stay);
+      const freed = p.kingdom ? changeMood(state, { [p.kingdom]: POWS.mood.free }) : state;
+      return withMeters({
+        ...freed,
+        pows: null,
+        population: state.population + stay,
+        modifiers: { ...state.modifiers, happiness: state.modifiers.happiness + POWS.happiness.free },
+        log: [
+          stay ? `We set the prisoners free. ${stay} of them chose to stay and live with us.` : `We set the ${p.count} prisoners free. ${capital(p.from)} won't forget it.`,
+          ...state.log,
+        ].slice(0, 30),
+      });
     }
 
     case "autoBattle":
