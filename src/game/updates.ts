@@ -7,6 +7,12 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-08",
+    items: [
+      "Battle fixes from playtesting: the chief no longer runs ahead of everyone and gets cut down alone; the nerve bars and battle news update while the fight is paused, so you see your orders land at once; and if your held line is being shot at from afar with no one to fight, the battle tells you to send someone at the archers.",
+    ],
+  },
+  {
     date: "2026-12-07",
     items: [
       "Easier to read battles: a wounded fighter shows a small life bar (blue ours, red theirs), and it turns pale when their nerve is about to break, so you can see where a line is wavering and send help or rally them.",

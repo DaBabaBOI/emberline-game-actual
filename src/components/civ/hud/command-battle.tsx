@@ -992,7 +992,7 @@ function Army({
   const maxArrows = 80;
   const ground = (x: number, z: number) => heightAt(field, x, z) - (waterAt(field, x, z) === "deep" ? 0.07 : waterAt(field, x, z) === "ford" ? 0.02 : 0);
 
-  useFrame((_, delta) => {
+  useFrame(({ clock }, delta) => {
     const s = sim.current;
     const fighting = phase !== "deploy" && s;
     if (fighting && phase === "fight" && !s.over) {
@@ -1178,9 +1178,9 @@ function Army({
       m.position.set(a.from.x + (ex - a.from.x) * k, y, a.from.z + (ez - a.from.z) * k);
       m.rotation.set(-Math.atan(slope), Math.atan2(ex - a.from.x, ez - a.from.z), 0, "YXZ");
     });
-    // The tally, a few times a second.
-    if (s && t - counted.current > 0.25) {
-      counted.current = t;
+    // The tally, a few times a second (paused too, so orders show at once).
+    if (s && clock.elapsedTime - counted.current > 0.25) {
+      counted.current = clock.elapsedTime;
       const side = (who: "us" | "them"): Side => {
         const mine = s.fighters.filter((f) => f.alive && f.side === who && !FIGHTERS[f.kind].still);
         const steady = mine.filter((f) => !f.routed);

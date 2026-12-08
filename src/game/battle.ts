@@ -76,7 +76,7 @@ export const FIGHTERS: Record<
   archer: { hp: 24, dmg: 1.2, reach: 0.12, speed: 0.95, cooldown: 1.0, radius: 0.12, range: 3.0, shot: 3.6 },
   rider: { hp: 45, dmg: 3.6, reach: 0.16, speed: 1.9, cooldown: 0.8, radius: 0.18, charge: true },
   merc: { hp: 39, dmg: 3.5, reach: 0.13, speed: 1.0, cooldown: 0.75, radius: 0.14 },
-  chief: { hp: 66, dmg: 3.6, reach: 0.14, speed: 1.15, cooldown: 0.7, radius: 0.15 },
+  chief: { hp: 66, dmg: 3.6, reach: 0.14, speed: 0.9, cooldown: 0.7, radius: 0.15 },
   raider: { hp: 30, dmg: 3, reach: 0.12, speed: 1.05, cooldown: 0.8, radius: 0.13 },
   brute: { hp: 54, dmg: 4.2, reach: 0.14, speed: 0.8, cooldown: 1.0, radius: 0.16 },
   torch: { hp: 21, dmg: 3, reach: 0.12, speed: 1.35, cooldown: 0.75, radius: 0.12 },
@@ -955,7 +955,12 @@ export function stepBattle(sim: BattleSim) {
         segmentDistance(a.from, target, w) < FIGHTERS.palisade.radius + 0.08,
     );
     if (wall) hit(sim, a.from, wall, a.dmg * 0.3);
-    else hit(sim, a.from, target, a.dmg);
+    else {
+      hit(sim, a.from, target, a.dmg);
+      // Ours told to hold, shot at from afar with nobody to fight: say so.
+      if (ours(target) && target.holding && !fighters.some((o) => o.side === "them" && fighting(o) && Math.hypot(o.x - target.x, o.z - target.z) < ORDERED.guard))
+        tell(sim, "pickoff", false, "Their archers are picking off our line. Send someone at them, or charge (C)!", 15);
+    }
     return false;
   });
   // Knocked back, and nobody stands inside anybody else, or a rock.
