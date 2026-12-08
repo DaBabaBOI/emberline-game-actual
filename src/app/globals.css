@@ -395,6 +395,15 @@ html[data-in-game] .accessibility-floating {
 .scene-walk { animation: scene-walk 1.6s steps(8) both; }
 .scene-bob { animation: scene-bob 0.5s steps(2) 5; }
 .scene-pop { animation: scene-pop 0.7s ease-out both; }
+/* A big moment in a battle: slams in, holds, fades. */
+@keyframes battle-moment {
+  0% { opacity: 0; transform: scale(1.8); }
+  12% { opacity: 1; transform: scale(0.95); }
+  20% { transform: scale(1); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-8px); }
+}
+.battle-moment { animation: battle-moment 2.2s ease-out both; }
 .scene-reveal { animation: scene-reveal 0.9s steps(6) both; }
 @keyframes scene-reveal {
   0% { opacity: 0; transform: translateY(12px) scale(0.72); filter: brightness(2); }

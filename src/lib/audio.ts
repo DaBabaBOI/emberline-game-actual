@@ -636,7 +636,7 @@ function crickets(at: number) {
 }
 
 // ---- Sound effects --------------------------------------------------------------------
-export type Sfx = "build" | "discover" | "era" | "raid" | "battle" | "event" | "click" | "step" | "footstep" | "win" | "lose" | "sell" | "firework" | "ama" | "hurt";
+export type Sfx = "build" | "discover" | "era" | "raid" | "battle" | "event" | "click" | "step" | "footstep" | "win" | "lose" | "sell" | "firework" | "ama" | "hurt" | "clash" | "arrow" | "shout";
 
 export function playSfx(kind: Sfx) {
   if (!engine) return;
@@ -755,5 +755,65 @@ export function playSfx(kind: Sfx) {
     case "click":
       tone(out, midi(84), at, 0.005, { type: "sine", attack: 0.002, release: 0.05, gain: 0.025 });
       break;
+    case "clash": {
+      // One blow in a fight: a short, bright knock, a little different each time.
+      const src = ctx.createBufferSource();
+      src.buffer = engine.noise;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "bandpass";
+      hp.frequency.value = 2600 + Math.random() * 2400;
+      hp.Q.value = 2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.09, at);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 0.09);
+      src.connect(hp);
+      hp.connect(g);
+      g.connect(out);
+      src.start(at, Math.random());
+      src.stop(at + 0.1);
+      tone(out, midi(86 + Math.floor(Math.random() * 8)), at, 0.004, { type: "sine", attack: 0.001, release: 0.18, gain: 0.012 });
+      drum(out, at, 0.18, 0.9 + Math.random() * 0.4);
+      break;
+    }
+    case "arrow": {
+      // An arrow going over: a quick falling whoosh.
+      const src = ctx.createBufferSource();
+      src.buffer = engine.noise;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.Q.value = 3;
+      bp.frequency.setValueAtTime(2200, at);
+      bp.frequency.exponentialRampToValueAtTime(700, at + 0.25);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(0.05, at + 0.05);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 0.28);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      src.start(at, Math.random());
+      src.stop(at + 0.3);
+      break;
+    }
+    case "shout": {
+      // Many voices at once: a roar that swells and dies away.
+      const src = ctx.createBufferSource();
+      src.buffer = engine.noise;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.value = 650;
+      bp.Q.value = 1.2;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(0.14, at + 0.15);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 1.1);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      src.start(at, Math.random());
+      src.stop(at + 1.2);
+      [45, 49, 52, 57].forEach((n, i) => tone(out, midi(n) * (1 + (Math.random() - 0.5) * 0.02), at + i * 0.03, 0.5, { type: "sawtooth", attack: 0.08, release: 0.5, gain: 0.014, vibrato: 5, reverb: 0.4 }));
+      break;
+    }
   }
 }

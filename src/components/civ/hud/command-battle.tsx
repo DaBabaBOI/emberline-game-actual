@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
-import { Color, Matrix4, Object3D, type Group, type InstancedMesh } from "three";
+import { Color, Matrix4, Object3D, Vector3, type Group, type InstancedMesh } from "three";
 import { useGame } from "@/components/civ/game-provider";
 import { Figures, type Agent } from "@/components/civ/world/figures";
 import { useHoldWorld } from "@/components/civ/cutscene/active";
@@ -106,6 +106,36 @@ export function CommandBattle() {
 }
 
 type Phase = "deploy" | "fight" | "done";
+
+// The light and weather a battle is fought in (only how it looks), the same
+// for the same battle every time.
+type Sky = {
+  name: string;
+  bg: string;
+  fog: [number, number];
+  hemi: [string, string, number];
+  sun: [string, number, [number, number, number]];
+  rain?: boolean;
+};
+const SKIES: Sky[] = [
+  { name: "a clear day", bg: "#9fc7e8", fog: [14, 30], hemi: ["#e8f2ff", "#3c4a2a", 0.9], sun: ["#ffffff", 1.6, [4, 9, 5]] },
+  { name: "dawn", bg: "#f0c39a", fog: [12, 28], hemi: ["#ffe2c4", "#3c3a2a", 0.8], sun: ["#ffb070", 1.55, [-8, 4, 3]] },
+  { name: "dusk", bg: "#c98a7a", fog: [11, 27], hemi: ["#f6b8a0", "#2a2a3a", 0.72], sun: ["#ff8a5a", 1.35, [8, 3.5, -2]] },
+  { name: "a grey sky", bg: "#aab4bd", fog: [10, 26], hemi: ["#dfe6ec", "#3c4a3a", 1.05], sun: ["#ffffff", 0.7, [2, 9, 4]] },
+  { name: "rain", bg: "#7f8b96", fog: [8, 22], hemi: ["#cdd6de", "#2f3a2f", 0.95], sun: ["#dfe8f0", 0.55, [2, 9, 4]], rain: true },
+  { name: "mist", bg: "#c9d3d6", fog: [5, 17], hemi: ["#eef2f2", "#4a5248", 1], sun: ["#ffffff", 0.8, [3, 9, 4]] },
+];
+// Mostly clear days; the rest now and then.
+function skyFor(seed: number): Sky {
+  const r = mulberry32(seed * 31 + 7)();
+  const weights = [0.4, 0.12, 0.12, 0.13, 0.12, 0.11];
+  let acc = 0;
+  for (let i = 0; i < SKIES.length; i++) {
+    acc += weights[i];
+    if (r < acc) return SKIES[i];
+  }
+  return SKIES[0];
+}
 // A side's state a few times a second: still fighting, running, and nerve (0-100).
 type Side = { fighting: number; running: number; nerve: number };
 // `rally`: seconds until the chief can rally again (0: now; -1: no chief standing).
@@ -122,6 +152,7 @@ function BattleScreen() {
   // How they stand (the same lineup the fight will use), and the ground.
   const preview = useMemo(() => (assault ? assaultSetup(state, assault, []) : commandSetup(state, raid!, [])), [state, raid, assault]);
   const field = useMemo(() => fieldOf(preview.seed, preview.biome), [preview.seed, preview.biome]);
+  const sky = useMemo(() => skyFor(preview.seed), [preview.seed]);
   const [placed, setPlaced] = useState<Placed[]>(() => autoLineup(roster, preview.seed, preview.biome));
   const [tool, setTool] = useState<FighterKind | "erase">("warrior");
   const [phase, setPhase] = useState<Phase>("deploy");
@@ -355,6 +386,9 @@ function BattleScreen() {
   const fell = result ? Object.entries(result.fell).reduce((n, [k, v]) => n + (k === "chief" ? 0 : (v ?? 0)), 0) : 0;
   // What is being told, newest first (the last few seconds' news).
   const news = count ? count.events.filter((e) => count.t - e.t < 9).slice(-4).reverse() : [];
+  // The latest big moment (a charge crashing in, a line breaking, the chief
+  // falling), shown large in the middle for a moment.
+  const moment = count ? count.events.filter((e) => (e.shake ?? 0) >= 0.3 && count.t - e.t < 2).slice(-1)[0] : undefined;
   const enemy = assault ? assault.kingdom : raid?.kingdom;
   const roman = !assault && !!raid?.roman;
   // The legion's scouts land first while the legion is still on its way.
@@ -399,7 +433,8 @@ function BattleScreen() {
   return (
     <div className="fixed inset-0 z-[65] bg-[#1b2a17]" data-testid="command-battle">
       <Canvas dpr={[1, 1.5]} shadows camera={{ position: [0, 6.4, 7.2], fov: 46, near: 0.1, far: 120 }} gl={{ antialias: true }}>
-        <Field phase={phase} tool={tool} onPlace={place} onErase={erase} onFightClick={clickFight} era={state.era} field={field} />
+        <Field phase={phase} tool={tool} onPlace={place} onErase={erase} onFightClick={clickFight} era={state.era} field={field} sky={sky} />
+        {sky.rain && <Rain />}
         <Army
           phase={phase}
           placed={placed}
@@ -438,7 +473,7 @@ function BattleScreen() {
             {lessons > 0 && <span className="text-white/60"> Their chiefs studied {lessons} practice battles on ground like this before choosing it.</span>}
           </p>
           <p className="mt-0.5 text-xs text-emerald-200" data-testid="battle-ground">
-            The ground: {BIOMES[field.biome]}
+            The ground: {BIOMES[field.biome]} Fought in {sky.name}.
           </p>
           {phase === "deploy" && (
             <p className="mt-1 text-[11px] text-white/75">
@@ -468,6 +503,21 @@ function BattleScreen() {
           )}
         </div>
       </div>
+
+      {phase === "fight" && moment && (
+        <div className="pointer-events-none absolute inset-x-0 top-[38%] flex justify-center px-3" data-testid="battle-moment">
+          <div
+            key={`${moment.t}-${moment.text}`}
+            className={cn(
+              "battle-moment font-pixel text-center text-2xl font-bold tracking-wide md:text-4xl",
+              moment.good ? "text-amber-200" : "text-red-300",
+            )}
+            style={{ textShadow: "0 3px 0 #000, 0 0 18px rgba(0,0,0,0.7)" }}
+          >
+            {moment.text}
+          </div>
+        </div>
+      )}
 
       {/* What is happening, as it happens. */}
       {phase === "fight" && news.length > 0 && (
@@ -657,6 +707,7 @@ function Field({
   onFightClick,
   era,
   field,
+  sky,
 }: {
   phase: Phase;
   tool: FighterKind | "erase";
@@ -665,6 +716,7 @@ function Field({
   onFightClick: (x: number, z: number, shift: boolean) => void;
   era: number;
   field: Ground;
+  sky: Sky;
 }) {
   const down = useRef(false);
   const grass = ["#6f9e45", "#7aa24c", "#8a9a50", "#5f8a3e", "#6a6a5a", "#4f9a5a"][Math.min(era, 5)];
@@ -703,10 +755,10 @@ function Field({
   const river = field.river;
   return (
     <>
-      <color attach="background" args={["#9fc7e8"]} />
-      <fog attach="fog" args={["#9fc7e8", 14, 30]} />
-      <hemisphereLight args={["#e8f2ff", "#3c4a2a", 0.9]} />
-      <directionalLight position={[4, 9, 5]} intensity={1.6} castShadow shadow-mapSize={[1024, 1024]} />
+      <color attach="background" args={[sky.bg]} />
+      <fog attach="fog" args={[sky.bg, ...sky.fog]} />
+      <hemisphereLight args={sky.hemi} />
+      <directionalLight position={sky.sun[2]} color={sky.sun[0]} intensity={sky.sun[1]} castShadow shadow-mapSize={[1024, 1024]} />
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow
@@ -819,6 +871,200 @@ function Field({
     </>
   );
 }
+
+// The view shakes for a big moment (a charge crashing in, the chief falling):
+// a little jolt that dies away, taken off again before the camera is moved
+// by the mouse, so it never drifts.
+function Shake({ amountRef }: { amountRef: React.RefObject<number> }) {
+  const off = useMemo(() => new Vector3(), []);
+  useFrame(({ camera }) => {
+    camera.position.sub(off);
+    off.set(0, 0, 0);
+  }, -2);
+  useFrame(({ camera, clock }, delta) => {
+    const a = Math.min(1, amountRef.current);
+    if (a <= 0.002) return;
+    const t = clock.elapsedTime * 38;
+    off.set(Math.sin(t * 1.3) * a * 0.13, Math.sin(t * 1.7 + 1) * a * 0.1, Math.cos(t * 1.1) * a * 0.13);
+    camera.position.add(off);
+    amountRef.current = Math.max(0, amountRef.current - delta * 2.4);
+  });
+  return null;
+}
+
+// Dust kicked up: by riders and anyone charging, where someone falls, and in
+// a burst for a big moment. Each puff swells, rises a little and is gone.
+type Puff = { x: number; y: number; z: number; born: number; life: number; size: number; dx: number; dz: number };
+const MAX_PUFFS = 160;
+const MAX_SPARKS = 120;
+function Dust({ puffsRef, sim, color }: { puffsRef: React.RefObject<Puff[]>; sim: React.RefObject<BattleSim | null>; color: string }) {
+  const mesh = useRef<InstancedMesh>(null);
+  const o = useMemo(() => new Object3D(), []);
+  useFrame(() => {
+    const m = mesh.current;
+    if (!m) return;
+    const t = sim.current?.t ?? 0;
+    puffsRef.current = puffsRef.current.filter((p) => t - p.born < p.life && t >= p.born);
+    let n = 0;
+    for (const p of puffsRef.current) {
+      const k = (t - p.born) / p.life;
+      const fade = k > 0.6 ? (1 - k) / 0.4 : 1;
+      o.position.set(p.x + p.dx * k, p.y + 0.05 + k * 0.22, p.z + p.dz * k);
+      o.rotation.set(p.born * 3, p.born * 5, 0);
+      o.scale.setScalar(p.size * (0.35 + Math.sqrt(k) * 0.9) * fade);
+      o.updateMatrix();
+      m.setMatrixAt(n++, o.matrix);
+      if (n >= MAX_PUFFS) break;
+    }
+    m.count = n;
+    m.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, MAX_PUFFS]} frustumCulled={false} raycast={() => null}>
+      <icosahedronGeometry args={[1, 0]} />
+      <meshStandardMaterial color={color} flatShading transparent opacity={0.5} depthWrite={false} />
+    </instancedMesh>
+  );
+}
+
+// Arrows that missed, stuck in the ground where they fell: the field fills
+// up with them as the fight goes on.
+type Stuck = { x: number; y: number; z: number; yaw: number; tilt: number };
+const MAX_STUCK = 90;
+function StuckArrows({ stuckRef }: { stuckRef: React.RefObject<Stuck[]> }) {
+  const shafts = useRef<InstancedMesh>(null);
+  const flights = useRef<InstancedMesh>(null);
+  const tmp = useMemo(() => ({ a: new Object3D(), p: new Object3D(), out: new Matrix4() }), []);
+  const drawn = useRef(-1);
+  useFrame(() => {
+    const list = stuckRef.current.slice(-MAX_STUCK);
+    if (list.length === drawn.current || !shafts.current || !flights.current) return;
+    drawn.current = list.length;
+    const { a, p, out } = tmp;
+    list.forEach((s, i) => {
+      a.position.set(s.x, s.y, s.z);
+      a.rotation.set(s.tilt, s.yaw, 0, "YXZ");
+      a.updateMatrix();
+      // Half in the ground: the shaft points back up the way it came.
+      p.position.set(0, 0, -0.12);
+      p.rotation.set(0, 0, 0);
+      p.scale.set(1, 1, 1);
+      p.updateMatrix();
+      out.multiplyMatrices(a.matrix, p.matrix);
+      shafts.current!.setMatrixAt(i, out);
+      p.position.set(0, 0, -0.24);
+      p.updateMatrix();
+      out.multiplyMatrices(a.matrix, p.matrix);
+      flights.current!.setMatrixAt(i, out);
+    });
+    for (const m of [shafts.current, flights.current]) {
+      m.count = list.length;
+      m.instanceMatrix.needsUpdate = true;
+    }
+  });
+  return (
+    <>
+      <instancedMesh ref={shafts} args={[undefined, undefined, MAX_STUCK]} frustumCulled={false} raycast={() => null}>
+        <boxGeometry args={[0.02, 0.02, 0.26]} />
+        <meshStandardMaterial color="#e6d6ad" />
+      </instancedMesh>
+      <instancedMesh ref={flights} args={[undefined, undefined, MAX_STUCK]} frustumCulled={false} raycast={() => null}>
+        <boxGeometry args={[0.06, 0.008, 0.06]} />
+        <meshStandardMaterial color="#d7263d" />
+      </instancedMesh>
+    </>
+  );
+}
+
+// Rain over the field: thin streaks falling, slanting in the wind.
+const DROPS = 360;
+function Rain() {
+  const mesh = useRef<InstancedMesh>(null);
+  const dropsRef = useRef<{ x: number; z: number; y: number; v: number }[] | null>(null);
+  const o = useMemo(() => new Object3D(), []);
+  useFrame((_, delta) => {
+    const m = mesh.current;
+    if (!m) return;
+    if (!dropsRef.current) {
+      const rand = mulberry32(11);
+      dropsRef.current = Array.from({ length: DROPS }, () => ({ x: (rand() - 0.5) * 16, z: (rand() - 0.5) * 14, y: rand() * 7, v: 7 + rand() * 3 }));
+    }
+    const drops = dropsRef.current;
+    const dt = Math.min(delta, 0.1);
+    drops.forEach((d, i) => {
+      d.y -= d.v * dt;
+      d.x += 1.2 * dt;
+      if (d.y < 0) {
+        d.y += 7;
+        d.x -= 8.4 * (7 / d.v) * 0.17;
+      }
+      if (d.x > 8) d.x -= 16;
+      o.position.set(d.x, d.y, d.z);
+      o.rotation.set(0, 0, 0.16);
+      o.updateMatrix();
+      m.setMatrixAt(i, o.matrix);
+    });
+    m.instanceMatrix.needsUpdate = true;
+  });
+  return (
+    <instancedMesh ref={mesh} args={[undefined, undefined, DROPS]} frustumCulled={false} raycast={() => null}>
+      <boxGeometry args={[0.012, 0.3, 0.012]} />
+      <meshBasicMaterial color="#dbe7f2" transparent opacity={0.45} depthWrite={false} />
+    </instancedMesh>
+  );
+}
+
+// A war banner on a pole, its cloth rippling in the wind (three pieces, each
+// swinging a little after the one before).
+const Banner = ({ color, gold = false, refFn, position }: { color: string; gold?: boolean; refFn?: (g: Group | null) => void; position?: [number, number, number] }) => {
+  const cloth = useRef<(Group | null)[]>([]);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime;
+    cloth.current.forEach((g, i) => {
+      if (g) g.rotation.y = Math.sin(t * 3.2 - i * 0.9) * (0.25 + i * 0.12);
+    });
+  });
+  return (
+    <group ref={refFn} position={position}>
+      <mesh castShadow position={[0, 0.5, 0]}>
+        <cylinderGeometry args={[0.014, 0.018, 1, 5]} />
+        <meshStandardMaterial color="#5a3a1e" />
+      </mesh>
+      {gold ? (
+        // An eagle on top: the legion's standard.
+        <mesh position={[0, 1.04, 0]}>
+          <octahedronGeometry args={[0.07, 0]} />
+          <meshStandardMaterial color="#e3b341" metalness={0.6} roughness={0.35} flatShading />
+        </mesh>
+      ) : (
+        <mesh position={[0, 1.02, 0]}>
+          <coneGeometry args={[0.03, 0.07, 4]} />
+          <meshStandardMaterial color="#9ca3af" flatShading />
+        </mesh>
+      )}
+      <group position={[0, 0.88, 0]}>
+        <group ref={(g) => void (cloth.current[0] = g)}>
+          <mesh position={[0.06, 0, 0]}>
+            <boxGeometry args={[0.12, 0.2, 0.01]} />
+            <meshStandardMaterial color={color} flatShading />
+          </mesh>
+          <group position={[0.12, 0, 0]} ref={(g) => void (cloth.current[1] = g)}>
+            <mesh position={[0.06, 0, 0]}>
+              <boxGeometry args={[0.12, 0.19, 0.01]} />
+              <meshStandardMaterial color={color} flatShading />
+            </mesh>
+            <group position={[0.12, 0, 0]} ref={(g) => void (cloth.current[2] = g)}>
+              <mesh position={[0.05, -0.01, 0]}>
+                <boxGeometry args={[0.1, 0.16, 0.01]} />
+                <meshStandardMaterial color={color} flatShading />
+              </mesh>
+            </group>
+          </group>
+        </group>
+      </group>
+    </group>
+  );
+};
 
 const SKINS = ["#e0ac69", "#c68642", "#f1c7a0", "#8d5524", "#f5d0b0"];
 // Someone on horseback sits this high above the ground (their horse below).
@@ -990,6 +1236,18 @@ function Army({
   const spark = useMemo(() => new Object3D(), []);
   const maxStatics = 16;
   const maxArrows = 80;
+  // The show: dust, arrows left in the ground, the view's shake, banners,
+  // and the sounds of the fight (a few at a time, so it never turns to noise).
+  const puffs = useRef<Puff[]>([]);
+  const stuck = useRef<Stuck[]>([]);
+  const shake = useRef(0);
+  const lastDust = useRef(new Map<number, number>());
+  const inFlight = useRef(new Map<object, Stuck | null>());
+  const heard = useRef({ t: 0, events: 0, clash: 0, arrow: 0, fall: 0 });
+  const ourBanner = useRef<Group | null>(null);
+  const theirBanner = useRef<Group | null>(null);
+  const bearer = useRef<{ sim: BattleSim | null; id: number }>({ sim: null, id: -1 });
+  const dustColor = field.biome === "marsh" ? "#8a7b5c" : field.biome === "forest" ? "#a89a74" : "#d4c39a";
   const ground = (x: number, z: number) => heightAt(field, x, z) - (waterAt(field, x, z) === "deep" ? 0.07 : waterAt(field, x, z) === "ford" ? 0.02 : 0);
 
   useFrame(({ clock }, delta) => {
@@ -1009,6 +1267,60 @@ function Army({
       }
     }
     const t = s?.t ?? 0;
+    if (s && fighting) {
+      const h = heard.current;
+      const now = performance.now();
+      const since = s.t < h.t ? -1 : h.t;
+      const puff = (x: number, z: number, size: number, life = 0.8, spread = 0.25) => {
+        const a = Math.random() * Math.PI * 2;
+        puffs.current.push({ x, y: ground(x, z), z, born: s.t, life, size, dx: Math.cos(a) * spread, dz: Math.sin(a) * spread });
+        if (puffs.current.length > MAX_PUFFS) puffs.current.shift();
+      };
+      let blows = 0;
+      let shots = 0;
+      let falls = 0;
+      for (const f of s.fighters) {
+        if (FIGHTERS[f.kind].still) continue;
+        if (f.struckAt > since && f.struckAt <= s.t) {
+          if (shoots(f.kind)) shots++;
+          else blows++;
+        }
+        if (!f.alive && f.diedAt > since && f.diedAt <= s.t) {
+          falls++;
+          for (let i = 0; i < 3; i++) puff(f.x, f.z, 0.14, 0.9, 0.35);
+        }
+        // Riders, and anyone charging or running, kick up dust as they go.
+        if (f.alive && f.moving && !f.fled && (FIGHTERS[f.kind].charge || f.run > 0.5 || f.routed)) {
+          const last = lastDust.current.get(f.id) ?? -9;
+          if (s.t - last > (FIGHTERS[f.kind].charge ? 0.1 : 0.18) || last > s.t) {
+            lastDust.current.set(f.id, s.t);
+            puff(f.x - Math.sin(f.heading) * 0.12, f.z - Math.cos(f.heading) * 0.12, FIGHTERS[f.kind].charge ? 0.11 : 0.07, 0.7, 0.12);
+          }
+        }
+      }
+      // Big moments: the view jolts, the dust flies, a roar goes up.
+      for (const e of s.events.slice(Math.min(h.events, s.events.length))) {
+        if (e.t <= since || e.shake === undefined || e.x === undefined || e.z === undefined) continue;
+        shake.current = Math.max(shake.current, e.shake);
+        for (let i = 0; i < Math.round(4 + e.shake * 10); i++) puff(e.x + (Math.random() - 0.5) * 0.5, e.z + (Math.random() - 0.5) * 0.5, 0.12 + e.shake * 0.1, 1.1, 0.5);
+        if (e.shake >= 0.3) playSfx("shout");
+        if (e.shake >= 0.5) playSfx("battle");
+      }
+      h.events = s.events.length;
+      if (blows && now - h.clash > 90) {
+        h.clash = now;
+        playSfx("clash");
+      }
+      if (shots && now - h.arrow > 160) {
+        h.arrow = now;
+        playSfx("arrow");
+      }
+      if (falls && now - h.fall > 200) {
+        h.fall = now;
+        playSfx("hurt");
+      }
+      h.t = s.t;
+    }
     // Who to draw: the fight's figures, or (deploying) where they were put.
     const list = fighting
       ? s.fighters
@@ -1094,13 +1406,18 @@ function Army({
       if (riding) horses.push({ x: f.x, y: ground(f.x, f.z), z: f.z, heading: f.heading, moving: f.alive && f.moving, phase: f.id * 0.9, fallen, ours: us });
       // A spark where a blow or an arrow just landed.
       const hurt = t - f.hurtAt;
-      if (fighting && hurt < 0.18 && sparks.current && sparked < 40) {
-        const g = 1 - hurt / 0.18;
-        spark.position.set(f.x, y + 0.42 * big * 0.75, f.z);
-        spark.rotation.set(t * 9, t * 7, 0);
-        spark.scale.setScalar(0.05 + g * 0.09);
-        spark.updateMatrix();
-        sparks.current.setMatrixAt(sparked++, spark.matrix);
+      // A burst of bits flying out from where a blow or an arrow just landed.
+      if (fighting && hurt < 0.22 && sparks.current && sparked < MAX_SPARKS - 3) {
+        const g = 1 - hurt / 0.22;
+        for (let j = 0; j < 3; j++) {
+          const a = f.id * 2.4 + j * 2.1 + Math.floor(f.hurtAt * 10);
+          const reach = (1 - g) * 0.22;
+          spark.position.set(f.x + Math.cos(a) * reach, y + 0.42 * big * 0.75 + (1 - g) * 0.12 - (1 - g) * (1 - g) * 0.2, f.z + Math.sin(a) * reach);
+          spark.rotation.set(t * 9 + j, t * 7, 0);
+          spark.scale.setScalar((j === 0 ? 0.06 : 0.035) + g * 0.07);
+          spark.updateMatrix();
+          sparks.current.setMatrixAt(sparked++, spark.matrix);
+        }
       }
       // Over the wounded: how much life is left (pale when their nerve is going).
       if (fighting && "hp" in f && f.alive && f.hp < f.maxHp && !running)
@@ -1144,6 +1461,35 @@ function Army({
     goalMarks.current = goals;
     runMarks.current = runs;
     bars.current = hurtBars;
+    // Banners: our chief carries ours; one of theirs (their biggest, or the
+    // one in the middle) carries theirs. A banner goes down with its bearer.
+    if (s && bearer.current.sim !== s) {
+      const them = s.fighters.filter((f) => f.side === "them" && !FIGHTERS[f.kind].still);
+      const cx = them.reduce((n, f) => n + f.x, 0) / Math.max(1, them.length);
+      const cz = them.reduce((n, f) => n + f.z, 0) / Math.max(1, them.length);
+      const pick = them.find((f) => f.kind === "brute") ?? [...them].sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0];
+      bearer.current = { sim: s, id: pick ? pick.id : -1 };
+    }
+    const carry = (g: Group | null, f: { x: number; z: number; alive: boolean; diedAt: number; heading: number; kind: FighterKind; fled?: boolean } | undefined) => {
+      if (!g) return;
+      if (!f || f.fled) {
+        g.visible = false;
+        return;
+      }
+      g.visible = true;
+      const down = f.alive ? 0 : Math.min(1, (t - f.diedAt) / 0.6);
+      const back = 0.1;
+      const lift = FIGHTERS[f.kind].charge ? 0.28 : 0.08;
+      g.position.set(f.x - Math.sin(f.heading) * back, ground(f.x, f.z) + lift * (1 - down), f.z - Math.cos(f.heading) * back);
+      g.rotation.set(down * 1.45, f.heading + Math.PI / 2, 0, "YXZ");
+    };
+    if (s) {
+      carry(ourBanner.current, s.fighters.find((f) => f.kind === "chief" && f.side === "us"));
+      carry(theirBanner.current, s.fighters[bearer.current.id]);
+    } else {
+      carry(ourBanner.current, undefined);
+      carry(theirBanner.current, undefined);
+    }
     // Rings: who is picked, and (gold) who you fight as.
     const at = (id: number) => {
       const f = s?.fighters[id];
@@ -1154,6 +1500,17 @@ function Army({
     // Arrows in flight, on an arc from the bow (or tower) to their mark (or
     // just beside it, when they miss, or the rock that stops them).
     const flying = s?.arrows ?? [];
+    if (s) {
+      const now = new Set<object>(flying);
+      for (const [a, at] of inFlight.current) {
+        if (now.has(a)) continue;
+        inFlight.current.delete(a);
+        if (at) {
+          stuck.current.push(at);
+          if (stuck.current.length > MAX_STUCK) stuck.current.shift();
+        }
+      }
+    }
     arrows.current.forEach((m, i) => {
       if (!m) return;
       const a = flying[i];
@@ -1175,6 +1532,11 @@ function Army({
       // Pointing along the arc: up at first, down as it falls.
       const slope = (y1 - y0) / d + (Math.cos(k * Math.PI) * Math.PI * lift) / d;
       m.visible = true;
+      // Where it ends up if it misses: stuck in the ground, leaning back the way it came.
+      if (a.miss || a.stop) {
+        const yaw = Math.atan2(ex - a.from.x, ez - a.from.z);
+        inFlight.current.set(a, { x: ex, y: ground(ex, ez) + (a.stop ? 0.12 : 0.02), z: ez, yaw, tilt: 0.6 + Math.min(0.5, d * 0.06) });
+      } else inFlight.current.set(a, null);
       m.position.set(a.from.x + (ex - a.from.x) * k, y, a.from.z + (ez - a.from.z) * k);
       m.rotation.set(-Math.atan(slope), Math.atan2(ex - a.from.x, ez - a.from.z), 0, "YXZ");
     });
@@ -1210,7 +1572,17 @@ function Army({
       {/* Running away: a pale ring (ours can be turned back by fighting as them). */}
       <Marks marks={runMarks} max={88} color="#f5f5f4" inner={0.15} outer={0.19} opacity={0.75} />
       <Bars bars={bars} max={88} />
-      <instancedMesh ref={sparks} args={[undefined, undefined, 40]} frustumCulled={false} raycast={() => null}>
+      <Shake amountRef={shake} />
+      <Dust puffsRef={puffs} sim={sim} color={dustColor} />
+      <StuckArrows stuckRef={stuck} />
+      <Banner refFn={(g) => void (ourBanner.current = g)} color="#7c3aed" />
+      <Banner refFn={(g) => void (theirBanner.current = g)} color={roman ? "#b91c1c" : theirTunic} gold={roman} />
+      {/* Each side's camp, behind its lines. */}
+      <Banner position={[-HALF_W + 0.4, ground(-HALF_W + 0.4, US_ZONE[1] + 0.35), US_ZONE[1] + 0.35]} color="#38bdf8" />
+      <Banner position={[HALF_W - 0.4, ground(HALF_W - 0.4, US_ZONE[1] + 0.35), US_ZONE[1] + 0.35]} color="#38bdf8" />
+      <Banner position={[-HALF_W + 0.4, ground(-HALF_W + 0.4, THEM_ZONE[0] - 0.35), THEM_ZONE[0] - 0.35]} color={roman ? "#b91c1c" : theirTunic} gold={roman} />
+      <Banner position={[HALF_W - 0.4, ground(HALF_W - 0.4, THEM_ZONE[0] - 0.35), THEM_ZONE[0] - 0.35]} color={roman ? "#b91c1c" : theirTunic} gold={roman} />
+      <instancedMesh ref={sparks} args={[undefined, undefined, MAX_SPARKS]} frustumCulled={false} raycast={() => null}>
         <icosahedronGeometry args={[1, 0]} />
         <meshBasicMaterial color="#fff3b0" />
       </instancedMesh>

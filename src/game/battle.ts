@@ -381,6 +381,11 @@ export interface BattleEvent {
   t: number;
   good: boolean;
   text: string;
+  // A big moment: where on the field it happened, and how hard it shakes
+  // the view (shown large on screen from 0.3).
+  x?: number;
+  z?: number;
+  shake?: number;
 }
 
 export interface Arrow {
@@ -485,10 +490,10 @@ export function startBattle(setup: BattleSetup): BattleSim {
 }
 
 // News for the story, at most once every `every` seconds for each `key`.
-function tell(sim: BattleSim, key: string, good: boolean, text: string, every = 8) {
+function tell(sim: BattleSim, key: string, good: boolean, text: string, every = 8, at?: { x: number; z: number }, shake = 0) {
   if (sim.told[key] !== undefined && sim.t - sim.told[key] < every) return;
   sim.told[key] = sim.t;
-  sim.events.push({ t: sim.t, good, text });
+  sim.events.push(at ? { t: sim.t, good, text, x: at.x, z: at.z, shake } : { t: sim.t, good, text });
   if (sim.events.length > 40) sim.events.shift();
 }
 const ours = (f: Fighter) => f.side === "us";
@@ -525,8 +530,8 @@ function fallen(sim: BattleSim, f: Fighter) {
     else o.morale = Math.min(100, o.morale + MORALE.foeFell);
   }
   const fell = sim.fighters.filter((o) => !o.alive && !o.fled && !FIGHTERS[o.kind].still).length;
-  if (fell === 1) tell(sim, "first", !ours(f), ours(f) ? "They draw first blood." : "First blood to us!", 999);
-  if (f.kind === "chief") tell(sim, "chief", false, "The chief is down!", 999);
+  if (fell === 1) tell(sim, "first", !ours(f), ours(f) ? "They draw first blood." : "First blood to us!", 999, f, 0.2);
+  if (f.kind === "chief") tell(sim, "chief", false, "The chief is down!", 999, f, 0.7);
 }
 
 // Defenders come out once one of them has fallen, or they've waited long enough.
@@ -757,13 +762,13 @@ export function stepBattle(sim: BattleSim) {
       f.heading = Math.atan2(o.x - f.x, o.z - f.z);
       if (f.cd > 0) return;
       const charge = spec.charge && f.run > CHARGE.run ? CHARGE.dmg : 1;
-      if (charge > 1) tell(sim, `charge-${f.side}`, ours(f), ours(f) ? "Our riders crash into them!" : "Their horsemen crash into us!", 10);
+      if (charge > 1) tell(sim, `charge-${f.side}`, ours(f), ours(f) ? "Our riders crash into them!" : "Their horsemen crash into us!", 10, o, 0.6);
       if (f.kind === "spearman" && (FIGHTERS[o.kind].charge || o.kind === "brute") && o.run > CHARGE.run * 0.5)
-        tell(sim, `brace-${f.side}`, ours(f), ours(f) ? "Our spears stop their charge!" : "Their spears stop our charge!", 10);
+        tell(sim, `brace-${f.side}`, ours(f), ours(f) ? "Our spears stop their charge!" : "Their spears stop our charge!", 10, f, 0.4);
       // A wedge going in at a run scares whoever it hits.
       if (f.form === "wedge" && f.run > WEDGE.run && o.alive && !o.routed) {
         shaken(sim, o, WEDGE.drive);
-        tell(sim, "wedge", true, "Our wedge drives into their line!", 10);
+        tell(sim, "wedge", true, "Our wedge drives into their line!", 10, o, 0.45);
       }
       hit(sim, f, o, spec.dmg * Math.sqrt(boost) * extra * charge * blowFactor(sim, f, o), true);
       f.struckAt = sim.t;
@@ -930,10 +935,10 @@ export function stepBattle(sim: BattleSim) {
       tell(sim, `break-${f.side}-${f.kind}`, !ours(f), ours(f) ? `Our ${PLURAL[f.kind]} are breaking!` : `Their ${PLURAL[f.kind]} break and run!`);
       const side = fighters.filter((o) => o.side === f.side && !FIGHTERS[o.kind].still && o.kind !== "chief");
       const gone = side.filter((o) => o.fled || (o.alive && o.routed)).length;
-      if (gone >= Math.max(2, side.length * 0.4)) tell(sim, `line-${f.side}`, !ours(f), ours(f) ? "Our line is breaking!" : "Their line is breaking!", 999);
+      if (gone >= Math.max(2, side.length * 0.4)) tell(sim, `line-${f.side}`, !ours(f), ours(f) ? "Our line is breaking!" : "Their line is breaking!", 999, f, 0.35);
     } else if (f.routed && sim.t - f.routedAt > MORALE.shaken && f.morale >= MORALE.rally) {
       Object.assign(f, { routed: false, calm: 0 });
-      if (chief) tell(sim, "rally", true, "The chief rallies our people!");
+      if (chief) tell(sim, "rally", true, "The chief rallies our people!", 8, f, 0.3);
       else tell(sim, `rally-${f.side}`, ours(f), ours(f) ? "Some of ours turn and come back." : "Some of theirs turn and come back.", 10);
     }
   }
@@ -1070,7 +1075,7 @@ function rally(sim: BattleSim) {
     }
     f.morale = Math.max(f.morale, RALLY.to);
   }
-  tell(sim, "rally", true, turned ? `The chief calls them back: ${turned} turn and fight!` : "The chief's war cry steadies our people!", 0);
+  tell(sim, "rally", true, turned ? `The chief calls them back: ${turned} turn and fight!` : "The chief's war cry steadies our people!", 0, chief, 0.35);
 }
 // Ours, in a formation around where they stand, facing the enemy: the
 // fighters for the front (all but archers) in front, archers behind.
