@@ -1304,6 +1304,7 @@ function pickEvent(roll: number, state: GameState) {
   const weights = EVENTS.map((e) =>
     e.id === state.lastEvent ||
     (e.era ?? 0) > state.era ||
+    (e.until !== undefined && state.era > e.until) ||
     (e.id === "sacred-grove" && !grovePossible) ||
     (e.id === "river-spirits" && !riverChoicePossible(state)) ||
     // A kingdom we conquered sends no more envoys, demands or pleas (and, in an
@@ -2206,7 +2207,7 @@ export function assaultSetup(state: GameState, assault: { kingdom: KingdomId; mo
   const strength = (conquest ? kingdomDefense(state, assault.kingdom) : kingdomRaidDefense(state, assault.kingdom)) * DIFFICULTIES[state.difficulty].raiders;
   const { theirs, themBoost, tactic } = defenderLineup(Math.max(2, Math.round(strength)), seed, state.era, conquest ? 4 + state.era : 2 + Math.floor(state.era / 2), conquest ? Math.min(4, 1 + Math.floor(state.era / 2)) : 0, biome);
   const waves = planWaves({ seed, era: state.era, theirs, attack: assault.mode, big: true, ally: allyName(state, assault.kingdom) });
-  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves };
+  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era) };
 }
 export const assaulting = (state: GameState) => !!state.assault;
 
@@ -6568,6 +6569,17 @@ function raidWon(state: GameState, raid: Raid, losses: number, spears: number, s
   return raid.rival ? next : takePrisoners(heard, caught, raid.kingdom, raid.kingdom ? kingdomName(state, raid.kingdom) : "raiders");
 }
 
+// A won fight where their leader fell or was caught: his purse and fine arms.
+function captainSpoils(state: GameState, result: { won: boolean; captainDown?: boolean }, setup: BattleSetup): GameState {
+  if (!result.won || !result.captainDown || !setup.captain) return state;
+  const coins = 20 + state.era * 20;
+  return {
+    ...state,
+    resources: { ...state.resources, currency: state.resources.currency + coins },
+    log: [`Their ${setup.captain} is down: his purse and fine arms are ours (+${coins} ${ERAS[state.era].currency.toLowerCase()}).`, ...state.log].slice(0, 30),
+  };
+}
+
 // Prisoners of war (Medieval on): those caught after a fight we won.
 export function powsOn(state: GameState) {
   return state.era >= POWS.era && !state.mp;
@@ -6686,8 +6698,13 @@ export function commandSetup(state: GameState, raid: Raid, placements: Placed[])
   const waves = planWaves({ seed, era: state.era, theirs, big: kind === "army" || raid.strength >= 10, ally: allyName(state, raid.kingdom) });
   // Roman soldiers are drilled: better arms, and they hold their nerve where
   // raiders break and run.
-  if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { them: 0.6 }, waves };
-  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves };
+  if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { them: 0.6 }, waves, captain: "centurion" };
+  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era) };
+}
+
+// What their leader in a battle is called, by era.
+function captainTitle(era: number) {
+  return ["warlord", "warlord", "war chief", "knight-captain", "colonel", "commander"][Math.min(5, Math.max(0, era))];
 }
 
 // A kingdom with a treaty with us (not the one we're fighting) that may send
@@ -8096,7 +8113,8 @@ function step(state: GameState, action: Action): GameState {
       };
       const fought = a.mode === "raid" ? raidKingdom(done, a.kingdom, { won: result.won, fell }) : conquer(done, a.kingdom, { won: result.won, fell });
       const after = result.won ? takePrisoners(fought, caughtIn(result, scale), a.kingdom, kingdomName(state, a.kingdom)) : fought;
-      return breakPeace({ ...after, log: [`You led the attack${result.fell.chief ? "; the chief was wounded, but will mend" : ""}.`, ...after.log].slice(0, 30) }, a.kingdom);
+      const paid = captainSpoils(after, result, setup);
+      return breakPeace({ ...paid, log: [`You led the attack${result.fell.chief ? "; the chief was wounded, but will mend" : ""}.`, ...paid.log].slice(0, 30) }, a.kingdom);
     }
 
     case "openPort": {
@@ -8531,7 +8549,7 @@ function step(state: GameState, action: Action): GameState {
       const each = raid.strength / Math.max(1, setup.theirs.length);
       return withMeters(
         result.won
-          ? raidWon(after, raid, losses, spears, false, `You led the fight. ${hurt}`, caughtIn(result, each))
+          ? captainSpoils(raidWon(after, raid, losses, spears, false, `You led the fight. ${hurt}`, caughtIn(result, each)), result, setup)
           : raidLost(after, raid, losses, spears, false, `You led the fight, but the line broke. ${hurt}`),
       );
     }

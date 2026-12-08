@@ -336,6 +336,22 @@ export interface BattleSetup {
   // Help arriving partway through: more of theirs over a hill, or friends
   // of ours (allies) riding in, at `at` seconds, from one side or behind.
   waves?: Wave[];
+  // Their leader's title ("warlord", "colonel"...): with six or more of them,
+  // one leads, tougher and never breaking, and runners rally to him. Bring
+  // him down and they all lose heart.
+  captain?: string;
+}
+
+// The leader of theirs (see BattleSetup.captain): this much more life, from
+// this many of them, and how much heart they all lose when he falls.
+export const CAPTAIN = { hp: 1.5, from: 6, fall: 45 };
+// Who leads: a rider first, then the toughest, never an archer or a torch.
+const LEADS: FighterKind[] = ["horseman", "brute", "merc", "raider", "spearman", "warrior", "rider"];
+export function pickCaptain(fighters: { side: Side; kind: FighterKind; x: number; z: number; id: number }[]) {
+  const them = fighters.filter((f) => f.side === "them" && LEADS.includes(f.kind));
+  if (fighters.filter((f) => f.side === "them" && !FIGHTERS[f.kind].still).length < CAPTAIN.from || !them.length) return -1;
+  const rank = (f: (typeof them)[number]) => LEADS.indexOf(f.kind) * 10 + Math.abs(f.x) + Math.abs(f.z + 2);
+  return [...them].sort((a, b) => rank(a) - rank(b))[0].id;
 }
 
 export interface Wave {
@@ -390,6 +406,8 @@ export interface Fighter {
   form: Formation | null;
   // Came with a wave of allies (theirs to lose, not ours).
   ally?: boolean;
+  // Leads their side (see BattleSetup.captain).
+  captain?: boolean;
 }
 
 // What happened, for the battle's running story (`good`: good news for us).
@@ -494,6 +512,15 @@ export function startBattle(setup: BattleSetup): BattleSim {
   const fighters: Fighter[] = [];
   setup.ours.forEach((p) => addFighter(fighters, setup, p, "us"));
   setup.theirs.forEach((p) => addFighter(fighters, setup, p, "them"));
+  const events: BattleEvent[] = [];
+  const lead = setup.captain ? pickCaptain(fighters) : -1;
+  if (lead >= 0) {
+    const c = fighters[lead];
+    c.captain = true;
+    c.hp *= CAPTAIN.hp;
+    c.maxHp = c.hp;
+    events.push({ t: 0, good: false, text: `Their ${setup.captain} leads them. Bring him down and they will break!`, x: c.x, z: c.z, shake: 0 });
+  }
   return {
     setup,
     t: 0,
@@ -505,7 +532,7 @@ export function startBattle(setup: BattleSetup): BattleSim {
     won: false,
     field: fieldOf(setup.seed, setup.biome),
     control: null,
-    events: [],
+    events,
     told: {},
     ralliedAt: -99,
     came: (setup.waves ?? []).map(() => false),
@@ -568,16 +595,18 @@ function quarter(from: { x: number; z: number }, target: Fighter): "front" | "si
 // How much morale a fighter loses from `amount` (their kind, their side's
 // discipline, and the chief or the hero beside them).
 function shaken(sim: BattleSim, f: Fighter, amount: number) {
-  if (FIGHTERS[f.kind].still || !f.alive) return;
+  if (FIGHTERS[f.kind].still || !f.alive || f.captain) return;
   const disc = (ours(f) ? sim.setup.discipline?.us : sim.setup.discipline?.them) ?? 1;
   const hero = sim.control?.id === f.id ? 0.4 : 1;
   const chief = ours(f) && chiefNear(sim, f) ? 0.5 : 1;
   const form = f.form && inForm(sim, f) ? FORMS[f.form].fear : 1;
   f.morale = Math.max(0, f.morale - amount * STEADY[f.kind] * disc * hero * chief * form);
 }
+// Our chief, or their leader, close by.
 function chiefNear(sim: BattleSim, f: Fighter) {
-  if (!ours(f) || f.kind === "chief") return false;
-  return sim.fighters.some((c) => c.kind === "chief" && c.side === f.side && fighting(c) && Math.hypot(c.x - f.x, c.z - f.z) < MORALE.aura);
+  if (f.kind === "chief" || f.captain) return false;
+  const leads = (c: Fighter) => (ours(f) ? c.kind === "chief" : !!c.captain);
+  return sim.fighters.some((c) => leads(c) && c.side === f.side && fighting(c) && Math.hypot(c.x - f.x, c.z - f.z) < MORALE.aura);
 }
 // Someone fell: their friends nearby lose heart, their foes nearby take it.
 function fallen(sim: BattleSim, f: Fighter) {
@@ -590,6 +619,10 @@ function fallen(sim: BattleSim, f: Fighter) {
   const fell = sim.fighters.filter((o) => !o.alive && !o.fled && !FIGHTERS[o.kind].still).length;
   if (fell === 1) tell(sim, "first", !ours(f), ours(f) ? "They draw first blood." : "First blood to us!", 999, f, 0.2);
   if (f.kind === "chief") tell(sim, "chief", false, "The chief is down!", 999, f, 0.7);
+  if (f.captain) {
+    for (const o of sim.fighters) if (o.side === "them" && fighting(o)) shaken(sim, o, CAPTAIN.fall);
+    tell(sim, "captain", true, `Their ${sim.setup.captain ?? "leader"} falls! They lose heart.`, 999, f, 0.7);
+  }
 }
 
 // Defenders come out once one of them has fallen, or they've waited long enough.
@@ -985,11 +1018,12 @@ export function stepBattle(sim: BattleSim) {
       } else if (d < MORALE.close) mates++;
     }
     f.calm = foeNear ? 0 : f.calm + DT;
-    const chief = chiefNear(sim, f);
+    // Our chief steadies ours fully; their leader only helps runners near him rally.
+    const chief = chiefNear(sim, f) && (ours(f) || f.routed);
     if (!f.routed && foes - mates - 1 >= 2) shaken(sim, f, MORALE.outnumbered * DT);
     if (!foeNear) f.morale = Math.min(100, f.morale + (MORALE.regen + (chief ? MORALE.chief : 0)) * DT);
     else if (chief && !f.routed) f.morale = Math.min(100, f.morale + MORALE.chief * 0.4 * DT);
-    if (!f.routed && f.morale <= 0 && STEADY[f.kind] > 0 && sim.control?.id !== f.id) {
+    if (!f.routed && f.morale <= 0 && STEADY[f.kind] > 0 && !f.captain && sim.control?.id !== f.id) {
       Object.assign(f, { routed: true, routedAt: sim.t, goal: null, holding: false, target: -1, away: 0, form: null });
       tell(sim, `break-${f.side}-${f.kind}`, !ours(f), ours(f) ? `Our ${PLURAL[f.kind]} are breaking!` : `Their ${PLURAL[f.kind]} break and run!`);
       const side = fighters.filter((o) => o.side === f.side && !FIGHTERS[o.kind].still && o.kind !== "chief");
@@ -997,7 +1031,8 @@ export function stepBattle(sim: BattleSim) {
       if (gone >= Math.max(2, side.length * 0.4)) tell(sim, `line-${f.side}`, !ours(f), ours(f) ? "Our line is breaking!" : "Their line is breaking!", 999, f, 0.35);
     } else if (f.routed && sim.t - f.routedAt > MORALE.shaken && f.morale >= MORALE.rally) {
       Object.assign(f, { routed: false, calm: 0 });
-      if (chief) tell(sim, "rally", true, "The chief rallies our people!", 8, f, 0.3);
+      if (chief && ours(f)) tell(sim, "rally", true, "The chief rallies our people!", 8, f, 0.3);
+      else if (chief) tell(sim, "rally-them", false, `Their ${sim.setup.captain ?? "leader"} rallies them!`, 10, f, 0.2);
       else tell(sim, `rally-${f.side}`, ours(f), ours(f) ? "Some of ours turn and come back." : "Some of theirs turn and come back.", 10);
     }
   }
@@ -1099,6 +1134,8 @@ export interface BattleResult {
   // Won: theirs still on the field, broken and running, are caught.
   theirsTaken: number;
   seconds: number;
+  // Their leader fell (or was caught).
+  captainDown?: boolean;
 }
 
 export function battleResult(sim: BattleSim): BattleResult {
@@ -1114,6 +1151,7 @@ export function battleResult(sim: BattleSim): BattleResult {
     theirsFled: ran("them"),
     theirsTaken: sim.won ? mobile.filter((f) => f.side === "them" && f.alive && !f.fled).length : 0,
     seconds: sim.t,
+    captainDown: sim.fighters.some((f) => f.captain && (!f.alive || sim.won)),
   };
 }
 
