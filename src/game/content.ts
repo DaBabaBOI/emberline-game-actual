@@ -2042,6 +2042,7 @@ export const AFTER_STEPS: Record<string, AfterStep> = {
 export const EVENTS: EventCard[] = [
   {
     id: "wanderers",
+    until: 2,
     title: "Wanderers at the fire",
     icon: "person",
     body: "A band of eight hungry wanderers asks to join your tribe. They're strong workers, but they'll eat a lot, and strangers can carry sickness. Turned away, they may not forget it.",
@@ -2086,6 +2087,7 @@ export const EVENTS: EventCard[] = [
   },
   {
     id: "eastern-trader",
+    until: 1,
     title: "A trader from the east",
     icon: "coin",
     body: "A stranger with a pack animal has crossed the steppe. She wants wood, and brings shells and stories of distant lands.",
@@ -2100,6 +2102,7 @@ export const EVENTS: EventCard[] = [
   },
   {
     id: "good-hunt",
+    until: 1,
     title: "A great hunt",
     icon: "mammoth",
     body: "Your hunters brought down a mammoth! There's enough meat for weeks, or for one unforgettable night.",
@@ -2141,6 +2144,7 @@ export const EVENTS: EventCard[] = [
   },
   {
     id: "thinning-herds",
+    until: 2,
     title: "The herds are thinning",
     icon: "meat",
     body: "The hunters are bringing back fewer deer each season. Some want one last big hunt before winter; others say to let the herds recover.",
@@ -2175,6 +2179,7 @@ export const EVENTS: EventCard[] = [
   },
   {
     id: "indoor-fire",
+    until: 2,
     title: "Fire inside the hut",
     icon: "hut",
     body: "The nights are bitter. Families want to keep fires burning inside their huts, but the smoke has nowhere to go.",
@@ -2186,6 +2191,7 @@ export const EVENTS: EventCard[] = [
   },
   {
     id: "burn-scrub",
+    until: 2,
     title: "Burn the scrub?",
     icon: "flame",
     body: "Thick brush chokes the land near the forest. Setting fire to it would clear it fast and bring fresh growth, if the fire behaves.",
@@ -2209,6 +2215,7 @@ export const EVENTS: EventCard[] = [
   },
   {
     id: "midden",
+    until: 2,
     title: "The rubbish heap",
     icon: "skull",
     body: "Bones, scraps and ashes pile up at the edge of the village. It smells, and flies swarm over it.",
@@ -2220,6 +2227,7 @@ export const EVENTS: EventCard[] = [
   },
   {
     id: "charcoal-burners",
+    until: 3,
     title: "The charcoal burners",
     icon: "hammer",
     body: "The smiths need more charcoal. They want to cut the whole forest on the far hill and burn it slowly in covered pits.",
@@ -2232,6 +2240,7 @@ export const EVENTS: EventCard[] = [
   },
   {
     id: "salty-fields",
+    until: 3,
     title: "White crust on the fields",
     icon: "wheat",
     body: "A white crust is forming on the oldest watered fields and the grain is coming up thin. The farmers say the canals are to blame.",
@@ -2258,7 +2267,7 @@ export const EVENTS: EventCard[] = [
     id: "timber-merchant",
     title: "A timber merchant",
     icon: "coin",
-    body: "A merchant from the Eastern Reach wants our tallest trees for his ships. He pays in silver, and he pays well.",
+    body: "A shipwright's merchant from across the sea wants our tallest trees for his ships. He pays in silver, and he pays well.",
     era: 2,
     choices: [
       { label: "Sell the old trees (+120 coins, 5 forest tiles cut)", effect: { clearForest: 5, resources: { currency: 120 } } },
@@ -2313,6 +2322,177 @@ export const EVENTS: EventCard[] = [
       { label: "Keep the flocks as they are (no coins)", effect: { happiness: 2 } },
     ],
     realWorld: "Wool made some medieval towns rich, and overgrazing wore down hillsides. Grazing is still a big cause of land degradation today.",
+  },
+  {
+    id: "printer",
+    title: "The printer's offer",
+    icon: "press",
+    body: "A printer has set up a press in town. He can print cheap books for everyone, or fine ones that only the rich can afford.",
+    era: 3,
+    choices: [
+      { label: "Cheap books for everyone (−60 coins, +30 knowledge, +6 happiness)", effect: { resources: { currency: -60, knowledge: 30 }, happiness: 6 } },
+      { label: "Fine books for the rich (+50 coins, +10 knowledge)", effect: { resources: { currency: 50, knowledge: 10 } } },
+    ],
+    realWorld: "The printing press made books cheap enough for ordinary people, and reading spread across Europe. SDG 4 is about learning for everyone.",
+  },
+  {
+    id: "tournament",
+    title: "A grand tournament",
+    icon: "sword",
+    body: "The knights want a tournament: jousting, feasting and banners from every village. It would cost a fortune, and every kingdom would hear of it.",
+    era: 3,
+    choices: [
+      {
+        label: "Hold it (−70 coins, +18 happiness, a guest may be hurt)",
+        effect: {
+          resources: { currency: -70 },
+          happiness: 18,
+          gamble: { chance: 0.3, happiness: -8, message: "A visiting lord was thrown from his horse and carried off groaning. People talk of nothing else.", safeMessage: "Three days of jousting, and nobody broke more than a lance." },
+        },
+      },
+      { label: "Not this year (−3 happiness)", effect: { happiness: -3 } },
+    ],
+    realWorld: "Medieval tournaments were part sport, part military training and part show of power, and they could bankrupt the lords who hosted them.",
+  },
+  {
+    id: "pilgrims",
+    title: "Pilgrims on the road",
+    icon: "church",
+    body: "Hundreds of pilgrims are walking through on their way to a holy site. They will pay for beds and bread, but crowds from far away carry sickness.",
+    era: 3,
+    choices: [
+      { label: "Open the inns (+70 coins, sickness may spread)", effect: { resources: { currency: 70 }, sickness: 0.4 } },
+      { label: "Send them around the town (−4 happiness)", effect: { happiness: -4 } },
+    ],
+    realWorld: "Pilgrim routes made towns along them rich, and they also carried diseases from one end of a continent to the other.",
+  },
+  {
+    id: "guild-strike",
+    title: "The guilds down tools",
+    icon: "hammer",
+    body: "The masons' and weavers' guilds say prices have risen and pay has not. Until they get more, nobody works.",
+    era: 3,
+    choices: [
+      { label: "Raise their pay (−60 coins, +8 happiness)", effect: { resources: { currency: -60 }, happiness: 8 } },
+      {
+        label: "Refuse (−8 happiness, they may riot)",
+        effect: {
+          happiness: -8,
+          gamble: { chance: 0.35, resources: { stone: -30, wood: -30 }, happiness: -6, message: "The strikers smashed the builders' yards. Stone and timber are ruined.", safeMessage: "The guilds grumbled and went back to work." },
+        },
+      },
+    ],
+    realWorld: "Guilds set wages and standards for their crafts. Fair pay and decent work are SDG 8.",
+  },
+  {
+    id: "factory-river",
+    title: "A factory by the river",
+    icon: "factory",
+    body: "Mill owners want to build a great factory on the river: steam, looms and hundreds of jobs. Its waste would go straight into the water.",
+    era: 4,
+    choices: [
+      { label: "Build it as they want (+150 coins, −12 land health, sickness may spread)", effect: { resources: { currency: 150 }, sustainability: -12, sickness: 0.4 } },
+      { label: "Build it, but make them clean the water (+60 coins)", effect: { resources: { currency: 60 }, sustainability: -2 } },
+      { label: "No factory (+4 land health)", effect: { sustainability: 4 } },
+    ],
+    realWorld: "Early factories poured waste into rivers, and laws to clean them up came much later. SDG 12 asks for cleaner industry.",
+  },
+  {
+    id: "workers-march",
+    title: "The workers march",
+    icon: "press",
+    body: "Factory workers fill the square. They work fourteen hours a day and want ten. The owners say the town cannot afford it.",
+    era: 4,
+    choices: [
+      { label: "A shorter day (−50 coins, +14 happiness)", effect: { resources: { currency: -50 }, happiness: 14 } },
+      {
+        label: "Send them back to work (+40 coins, −10 happiness, it may turn ugly)",
+        effect: {
+          resources: { currency: 40 },
+          happiness: -10,
+          gamble: { chance: 0.4, happiness: -10, resources: { currency: -80 }, message: "The march became a strike. The factories stood silent for weeks.", safeMessage: "The crowd went home angry, but went home." },
+        },
+      },
+    ],
+    realWorld: "Workers marched and struck for shorter hours for decades, and the eight-hour day became law in many countries. Decent work is SDG 8.",
+  },
+  {
+    id: "railway-forest",
+    title: "The line through the forest",
+    icon: "train",
+    body: "The railway company wants to run its new line straight through the old forest. Going around would take longer and cost us.",
+    era: 4,
+    choices: [
+      { label: "Straight through (+100 coins, 4 forest tiles cut)", effect: { clearForest: 4, resources: { currency: 100 } } },
+      { label: "Around it (−60 stone, −40 coins)", effect: { resources: { stone: -60, currency: -40 }, sustainability: 3 } },
+    ],
+    realWorld: "Railways joined cities and markets, but many lines cut through forests and wild land. Planning transport around nature is part of SDG 15.",
+  },
+  {
+    id: "water-pump",
+    title: "The doctor and the pump",
+    icon: "well",
+    body: "People near one street pump keep dying of cholera. A doctor has mapped the deaths and says the pump is to blame. The neighbours say he is mad.",
+    era: 4,
+    choices: [
+      { label: "Take the pump handle off (−6 happiness, the sickness stops)", effect: { happiness: -6, resources: { knowledge: 15 } } },
+      { label: "Leave it (sickness will spread)", effect: { sickness: 0.75 } },
+    ],
+    realWorld: "In 1854 John Snow mapped cholera deaths in London to one water pump and had its handle removed. Safe water for all is SDG 6.",
+  },
+  {
+    id: "emigrants",
+    title: "Ships to the new lands",
+    icon: "boat",
+    body: "Some families want to sail away to new lands across the ocean, where they say there is work and space for everyone.",
+    era: 4,
+    choices: [
+      { label: "Wish them well (−6 people, +5 happiness)", effect: { population: -6, happiness: 5 } },
+      { label: "Ask them to stay (−6 happiness)", effect: { happiness: -6 } },
+    ],
+    realWorld: "Millions of people crossed oceans in the 1800s looking for a better life. People still move for work and safety today.",
+  },
+  {
+    id: "ai-farms",
+    title: "The machines want the farms",
+    icon: "robot",
+    body: "An AI company offers to run every farm with robots. More food than ever, but the farmers would have nothing to do.",
+    era: 5,
+    choices: [
+      { label: "Let the robots farm (+90 food, −10 happiness)", effect: { resources: { food: 90 }, happiness: -10 } },
+      { label: "Robots help, people decide (+30 food, +4 happiness)", effect: { resources: { food: 30 }, happiness: 4 } },
+    ],
+    realWorld: "Machines have changed farming many times, from ploughs to tractors to robots. How people keep good work as jobs change is part of SDG 8.",
+  },
+  {
+    id: "asteroid",
+    title: "A rock full of metal",
+    icon: "rocket",
+    body: "Our engineers have found an asteroid passing close by, packed with rare metals. Mining it is risky.",
+    era: 5,
+    choices: [
+      {
+        label: "Send a mining crew (+200 coins, it may go wrong)",
+        effect: {
+          resources: { currency: 200 },
+          gamble: { chance: 0.3, resources: { currency: -150 }, happiness: -8, message: "The mining ship lost power and had to be towed home. Most of the metal was lost.", safeMessage: "The crew came home heavy with metal." },
+        },
+      },
+      { label: "Study it from here (+20 knowledge)", effect: { resources: { knowledge: 20 } } },
+    ],
+    realWorld: "Space agencies have already brought samples back from asteroids, and some companies plan to mine them one day.",
+  },
+  {
+    id: "rewilding",
+    title: "Let the land go wild",
+    icon: "leaf",
+    body: "Ecologists want to let the oldest fields go back to forest and marsh, so animals and birds return.",
+    era: 5,
+    choices: [
+      { label: "Rewild them (−40 food, +15 land health, +4 happiness)", effect: { resources: { food: -40 }, sustainability: 15, happiness: 4 } },
+      { label: "Keep farming them (+10 food)", effect: { resources: { food: 10 } } },
+    ],
+    realWorld: "Rewilding projects let nature take back farmland, and wolves, beavers and birds have returned to places they had vanished from. Life on land is SDG 15.",
   },
 ];
 
