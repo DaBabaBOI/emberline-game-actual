@@ -4320,6 +4320,8 @@ export const GENERAL = {
   ask: { every: 260, cost: 6, most: 220 },
   idle: { after: 700, drain: 0.012 },
   siege: { cost: { wood: 40, currency: 70 }, boost: 0.12, most: 4 },
+  // A feast for the town, paid from the war chest: cheers everyone up, once in a while.
+  feast: { cost: { currency: 120, food: 30 }, happiness: 15, every: 200 },
   kings: ["Aldric the Grey", "Osric the Bold", "Edmund the Stern", "Harald Longbeard", "Leofric the Proud", "Baldwin the Restless"],
   orders: [
     { id: "army", title: "Raise an army of 20", text: "\"A general without soldiers is just a man with a sword. Raise twenty fighters, and quickly.\"", reward: 120 },

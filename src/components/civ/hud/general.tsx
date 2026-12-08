@@ -25,6 +25,7 @@ import {
   moodOf,
   raidOdds,
   raidParty,
+  feastError,
   siegeError,
   trainError,
   warriorCap,
@@ -308,6 +309,14 @@ export function WarCouncilPanel() {
             error={siegeError(state)}
             onClick={() => dispatch({ type: "buySiege" })}
             testId="buy-siege"
+          />
+          <Buy
+            label="Feast for the town"
+            detail={`+${GENERAL.feast.happiness} happiness for a while (once every few minutes)`}
+            cost={GENERAL.feast.cost}
+            error={feastError(state)}
+            onClick={() => dispatch({ type: "generalFeast" })}
+            testId="buy-feast"
           />
           {(["food", "wood", "stone"] as const).map((r) => (
             <Buy key={r} label={`Buy ${tradeOffer(state, r)} ${r}`} detail="From the traders (the price rises as you buy)" cost={{ currency: TRADE.lot }} error={tradeError} onClick={() => dispatch({ type: "trade", get: r })} testId={`buy-${r}`} />
