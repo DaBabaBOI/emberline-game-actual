@@ -1037,6 +1037,8 @@ export interface BattleResult {
   // Who ran (off the field, or still running at the end), each side.
   oursFled: number;
   theirsFled: number;
+  // Won: theirs still on the field, broken and running, are caught.
+  theirsTaken: number;
   seconds: number;
 }
 
@@ -1051,6 +1053,7 @@ export function battleResult(sim: BattleSim): BattleResult {
     theirsFell: mobile.filter((f) => !f.alive && !f.fled && f.side === "them").length,
     oursFled: ran("us"),
     theirsFled: ran("them"),
+    theirsTaken: sim.won ? mobile.filter((f) => f.side === "them" && f.alive && !f.fled).length : 0,
     seconds: sim.t,
   };
 }

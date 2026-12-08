@@ -9,6 +9,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-08",
     items: [
+      "Prisoners of war, from the Medieval era on: win a fight and you take prisoners (the beaten ones still on the field, some of the wounded and a few who ran). They eat while you hold them. Ransom them back to their kingdom for coins, put them to work cutting wood and stone for a while (your people like that less), or set them free (their kingdom warms to you, and freed raiders may stay and join your town).",
       "Battles are louder and livelier: you hear every clash, the whoosh of arrows and the roar when a charge goes in. Riders and charging fighters kick up dust, the view jolts when cavalry crash into a line or the chief falls, the big moments flash up in the middle of the screen, blows throw bits flying, and missed arrows stay stuck in the ground. Each side carries a war banner (the Romans their golden eagle) that goes down with its bearer, and a battle can be fought at dawn, at dusk, under a grey sky, in rain or in mist.",
       "Battle fixes from playtesting: the chief no longer runs ahead of everyone and gets cut down alone; the nerve bars and battle news update while the fight is paused, so you see your orders land at once; and if your held line is being shot at from afar with no one to fight, the battle tells you to send someone at the archers.",
     ],
