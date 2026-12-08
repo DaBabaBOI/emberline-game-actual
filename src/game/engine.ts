@@ -595,6 +595,9 @@ function applyGeneralStart(state: GameState): GameState {
     soldiers: GENERAL.soldiers,
     spearmen: GENERAL.soldiers,
     nextRaidTick: GENERAL.firstRaid,
+    // The town keeps to its homes, so the General can think about the war
+    // (lift the limit in the town's settings to grow).
+    popLimit: GENERAL.popLimit,
     general: { king, favour: GENERAL.favour.start, order: 0, war: [], paidAt: 0, askedAt: -1e6, won: 0, lost: 0, raidsWon: 0, defended: 0, siege: 0, foughtAt: 0 },
     log: [`${GENERAL.startYear}. King ${king} has made you his General. Win his wars, and keep his favour.`],
   });
@@ -646,9 +649,36 @@ function orderDone(state: GameState): boolean {
 
 // The king hears how a battle went: his favour, and when we last fought.
 type GeneralNews = "raidWon" | "raidLost" | "defended" | "defendLost" | "conquered" | "conquestLost";
-function generalHears(state: GameState, news: GeneralNews): GameState {
+// Orders done so far are paid and the next one given, at once (the game may be
+// paused: a war declared and a raid won before the clock moves must count for
+// the right orders).
+function advanceOrders(state: GameState): GameState {
+  let next = state;
+  for (let i = 0; i < GENERAL.orders.length; i++) {
+    const gen = next.general;
+    if (!gen || next.finished || !orderDone(next)) return next;
+    const o = GENERAL.orders[gen.order];
+    if (o.id === "reach") {
+      const done = { ...next, general: { ...gen, favour: 100 }, finished: true, log: [`The Eastern Reach has fallen. King ${gen.king} makes you his Lord Marshal: the war is won.`, ...next.log].slice(0, 30) };
+      return { ...done, debrief: makeDebrief(done, "final") };
+    }
+    // Each order counts its own battles.
+    const g2 = { ...gen, order: gen.order + 1, favour: Math.min(100, gen.favour + GENERAL.favour.order), raidsWon: 0, defended: 0 };
+    next = {
+      ...next,
+      general: g2,
+      resources: gain(next.resources, { currency: o.reward }),
+      log: [`Order done: ${o.title}. King ${gen.king} sends ${o.reward} ${coinName(next)}. Next: ${GENERAL.orders[g2.order]?.title}.`, ...next.log].slice(0, 30),
+    };
+  }
+  return next;
+}
+
+function generalHears(before: GameState, news: GeneralNews): GameState {
+  // Orders already done are settled first, so this battle counts for the next.
+  const state = before.general ? advanceOrders(before) : before;
   const g = state.general;
-  if (!g) return state;
+  if (!g || state.finished) return state;
   const F = GENERAL.favour;
   const change = { raidWon: F.won, raidLost: F.lost, defended: F.defended, defendLost: F.defendLost, conquered: F.conquered, conquestLost: F.conquestLost }[news];
   const won = news === "raidWon" || news === "defended" || news === "conquered";
@@ -723,19 +753,11 @@ function updateGeneral(state: GameState): GameState {
     gen = { ...gen, favour: Math.max(0, gen.favour - GENERAL.idle.drain) };
     if (Math.floor(before / 10) !== Math.floor(gen.favour / 10)) log.push(`King ${gen.king} grows impatient: "Where are my victories, General?"`);
   }
-  // His orders, one after another.
-  if (orderDone({ ...next, general: gen })) {
-    const o = GENERAL.orders[gen.order];
-    if (o.id === "reach") {
-      const done = { ...next, general: { ...gen, favour: 100 }, finished: true, log: [`The Eastern Reach has fallen. King ${gen.king} makes you his Lord Marshal: the war is won.`, ...log, ...next.log].slice(0, 30) };
-      return { ...done, debrief: makeDebrief(done, "final") };
-    }
-    // Each order counts its own battles.
-    gen = { ...gen, order: gen.order + 1, favour: Math.min(100, gen.favour + GENERAL.favour.order), raidsWon: 0, defended: 0 };
-    next = { ...next, resources: gain(next.resources, { currency: o.reward }) };
-    log.push(`Order done: ${o.title}. King ${gen.king} sends ${o.reward} ${coinName(next)}. Next: ${GENERAL.orders[gen.order]?.title}.`);
-  }
   next = { ...next, general: gen, log: log.length ? [...log.reverse(), ...next.log].slice(0, 30) : next.log };
+  // His orders, one after another.
+  next = advanceOrders(next);
+  if (next.finished) return next;
+  gen = next.general!;
   if (gen.favour <= 0) {
     const lost: GameState = { ...next, phase: "gameover", lostTo: "dismissed", log: [`King ${gen.king} has lost all patience. You are dismissed as General.`, ...next.log].slice(0, 30) };
     return { ...lost, debrief: makeDebrief(lost, "loss") };
@@ -7981,12 +8003,12 @@ function step(state: GameState, action: Action): GameState {
       if (declareWarError(state, action.kingdom) || !state.general) return state;
       const k = state.kingdoms![action.kingdom];
       const g = state.general;
-      return withMeters({
+      return withMeters(advanceOrders({
         ...state,
         general: { ...g, war: [...g.war, action.kingdom], favour: Math.min(100, g.favour + GENERAL.favour.declare) },
         kingdoms: { ...state.kingdoms!, [action.kingdom]: { ...k, treaty: false, port: false, mood: Math.min(k.mood, DIPLOMACY.hostile - 20) } },
         log: [`By order of King ${g.king}, we declare war on ${kingdomName(state, action.kingdom)}! Their armies will come for us too.`, ...state.log].slice(0, 30),
-      });
+      }));
     }
 
     case "askKing": {
