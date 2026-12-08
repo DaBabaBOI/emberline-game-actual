@@ -30,6 +30,7 @@ import { HintPanel } from "./hud/hints";
 import { GameAudio } from "./hud/game-audio";
 import { setMusicScene, unlockAudio } from "@/lib/audio";
 import { KingdomsPanel, LandmarkPicker } from "./hud/medieval";
+import { KingTalk, ModeIntro, WarCouncilPanel } from "./hud/general";
 import { SpacePanel } from "./hud/future";
 import { EconomyPanel } from "./hud/economy";
 import { CouncilPanel, CouncilVote } from "./hud/council";
@@ -148,6 +149,8 @@ function Hud({ onRestart, match }: { onRestart: () => void; match: Match | null 
         {panel === "space" && <SpacePanel />}
         {panel === "economy" && <EconomyPanel />}
         {panel === "council" && <CouncilPanel />}
+        {panel === "war" && <WarCouncilPanel />}
+        {panel === "king" && <KingTalk />}
         <GuideOverlay />
         <EventModal />
         <CouncilVote />
@@ -165,6 +168,7 @@ function Hud({ onRestart, match }: { onRestart: () => void; match: Match | null 
       <BattleCamera />
       <BattleBar />
       <LastIntro />
+      <ModeIntro />
       <GameAudio />
       <KonamiFireworks />
     </>
@@ -267,7 +271,7 @@ export function GameScreen() {
         onStart={(culture: CultureId, difficulty: DifficultyId, options?: NewGameOptions) => {
           clearSave();
           // Story mode tells its own beginning.
-          setIntro(!options?.dev && options?.mode !== "last" && !options?.story);
+          setIntro(!options?.dev && !options?.mode && !options?.story);
           // Leader mode starts in first person, beside the fire; any other game on the map.
           resetLeader(options?.leader ? "fp" : "map");
           // Name eggs: the same one twice in a row and the second game is cursed.

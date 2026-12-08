@@ -46,6 +46,8 @@ import {
   FUTURE_POPULATION,
   CARBON,
   LAST,
+  GENERAL,
+  FREE,
   POWER,
   SMOG,
   STATION,
@@ -281,6 +283,9 @@ export type Action =
   | { type: "strikeBack"; go: boolean }
   // Prisoners of war: ransom them, put them to work, or set them free.
   | { type: "pows"; choice: "ransom" | "work" | "free" }
+  | { type: "declareWar"; kingdom: KingdomId }
+  | { type: "askKing" }
+  | { type: "buySiege" }
   // A commanded battle: where the player put the army (the fight is played
   // out from that), or leave it to the warriors after all.
   | { type: "commandBattle"; placements: Placed[]; orders?: Order[] }
@@ -368,7 +373,8 @@ export interface NewGameOptions {
   // Multiplayer: everyone in a room plays the same island (the room's seed).
   seed?: number;
   // "Build to Last": start in the Industrial era with three big problems.
-  mode?: "last";
+  // "General": a war for a king. "Free": independence after the Middle Ages.
+  mode?: "last" | "general" | "free";
   mp?: GameState["mp"];
 }
 
@@ -388,7 +394,7 @@ export function newGame(
   const seed = options.seed ?? Math.floor(Math.random() * 1e9);
   // A new endless world every game; the story, multiplayer and Build to Last
   // keep the classic map, where everyone needs the same geography.
-  const classic = !!(options.story || options.mp || options.mode === "last");
+  const classic = !!(options.story || options.mp || options.mode);
   const made: { tiles: Tile[]; startTile: number; world?: GameState["world"] } = classic ? generateMap(seed) : generateWorld(seed);
   const { tiles, startTile, world } = made;
   // A name egg (not in multiplayer): blessed, or cursed if it was used last time too.
@@ -439,7 +445,7 @@ export function newGame(
       `${cleanNation(options.nation)} gather on the shores of ${world ? homeName(world.seed) : "Westmarch"}.`,
     ],
     ...(nameEgg ? { nameEgg } : {}),
-    ...(options.speedrun && !options.dev && !options.story ? { speedrun: { start: Date.now(), splits: [] } } : {}),
+    ...(options.speedrun && !options.dev && !options.story && options.mode !== "general" && options.mode !== "free" ? { speedrun: { start: Date.now(), splits: [] } } : {}),
     ...(options.story ? { story: { chapter: 0, scene: "intro" as const, done: [] } } : {}),
     ...(options.leader ? { leader: true } : {}),
   };
@@ -448,10 +454,53 @@ export function newGame(
   // advanceTutorial), so there's never a big pile; the reserve comes at the end.
   state.resources = tutorialBudget(state, [0]);
   state.resources.food += TUTORIAL_START_FOOD;
-  const started = options.dev ? applyDevStart(state, options.startEra ?? 0) : options.mode === "last" ? applyLastStart(state) : state;
-  if (options.mode === "last") return { ...started, meters: computeMeters(started) };
+  const started = options.dev
+    ? applyDevStart(state, options.startEra ?? 0)
+    : options.mode === "last"
+      ? applyLastStart(state)
+      : options.mode === "general"
+        ? applyGeneralStart(state)
+        : options.mode === "free"
+          ? applyFreeStart(state)
+          : state;
+  if (options.mode && !options.dev) return { ...started, meters: computeMeters(started) };
   if ((options.skipTutorial || options.speedrun) && !options.dev) return reducer({ ...started, meters: computeMeters(started) }, { type: "skipTutorial" });
   return { ...started, meters: computeMeters(started) };
+}
+
+// A town laid out in districts so it reads at a glance: homes and services
+// in the middle with room between them, farms on a ring further out, and
+// industry together on one side, away from the homes (where the wind takes
+// the smoke). Buildings that fit nowhere are left out.
+function layTown(state: GameState, town: string[]): GameState {
+  let next = state;
+  const home = state.tiles[state.startTile];
+  const district = (id: string) => (["factory", "coalplant", "quarry", "woodcutter"].includes(id) ? "industry" : id === "farm" ? "farm" : "town");
+  const ring: Record<string, [number, number]> = { town: [1, 2], farm: [2, 4], industry: [3, 4] };
+  const side = Math.atan2(1, 1);
+  const crowd = (t: Tile, tiles: Tile[]) => tiles.filter((n) => n.building && hexDistance(n, t) === 1).length;
+  for (const id of town) {
+    const def = BUILDINGS_BY_ID[id];
+    if (!def) continue;
+    const kind = district(id);
+    const [near, far] = ring[kind];
+    const score = (t: Tile) => {
+      const d = hexDistance(t, home);
+      const outside = d < near ? near - d : d > far ? d - far : 0;
+      // Industry clusters to one side of the town; everything else keeps away from it.
+      const angle = Math.atan2(t.z - home.z, t.x - home.x);
+      const off = Math.abs(Math.atan2(Math.sin(angle - side), Math.cos(angle - side)));
+      const lean = kind === "industry" ? off : kind === "farm" ? Math.max(0, 1.2 - off) : 0;
+      // Homes and services want space around them; industry may sit close together.
+      const room = kind === "industry" ? 0 : crowd(t, next.tiles) * 1.5;
+      return outside * 3 + lean + room + d * 0.1;
+    };
+    // The town was already standing: it costs nothing to lay out.
+    const free = { ...next, resources: { food: 1e9, wood: 1e9, stone: 1e9, knowledge: 1e9, currency: 1e9 } };
+    const spot = next.tiles.filter((t) => t.revealed && !placementError(free, t, def)).sort((a, b) => score(a) - score(b))[0];
+    if (spot) next = { ...next, tiles: next.tiles.map((t) => (t.id === spot.id ? { ...t, building: id } : t)) };
+  }
+  return next;
 }
 
 // "Build to Last": the Industrial era in LAST.startYear, with a small working
@@ -487,33 +536,7 @@ function applyLastStart(state: GameState): GameState {
     lastNews: HISTORY.filter((h) => h.year <= LAST.startYear).length,
     log: [`${state.nation ?? DEFAULT_NATION}, ${LAST.startYear}, the age of coal. Build your town, then make it last.`],
   };
-  // The town, laid out in districts so it reads at a glance: homes and services
-  // in the middle with room between them, farms on a ring further out, and
-  // industry together on one side, away from the homes (where the wind takes
-  // the smoke).
-  const district = (id: string) => (["factory", "coalplant", "quarry", "woodcutter"].includes(id) ? "industry" : id === "farm" ? "farm" : "town");
-  const ring: Record<string, [number, number]> = { town: [1, 2], farm: [2, 4], industry: [3, 4] };
-  const side = Math.atan2(1, 1);
-  const crowd = (t: Tile, tiles: Tile[]) => tiles.filter((n) => n.building && hexDistance(n, t) === 1).length;
-  for (const id of LAST.town) {
-    const def = BUILDINGS_BY_ID[id];
-    if (!def) continue;
-    const kind = district(id);
-    const [near, far] = ring[kind];
-    const score = (t: Tile) => {
-      const d = hexDistance(t, home);
-      const outside = d < near ? near - d : d > far ? d - far : 0;
-      // Industry clusters to one side of the town; everything else keeps away from it.
-      const angle = Math.atan2(t.z - home.z, t.x - home.x);
-      const off = Math.abs(Math.atan2(Math.sin(angle - side), Math.cos(angle - side)));
-      const lean = kind === "industry" ? off : kind === "farm" ? Math.max(0, 1.2 - off) : 0;
-      // Homes and services want space around them; industry may sit close together.
-      const room = kind === "industry" ? 0 : crowd(t, next.tiles) * 1.5;
-      return outside * 3 + lean + room + d * 0.1;
-    };
-    const spot = next.tiles.filter((t) => t.revealed && !placementError(next, t, def)).sort((a, b) => score(a) - score(b))[0];
-    if (spot) next = { ...next, tiles: next.tiles.map((t) => (t.id === spot.id ? { ...t, building: id } : t)) };
-  }
+  next = layTown(next, LAST.town);
   // The town was already here: its buildings and people are not "firsts" that
   // teach us anything new, so they pay no Knowledge.
   // The same for XP: the 60 people were already here, not born this game.
@@ -525,6 +548,244 @@ function applyLastStart(state: GameState): GameState {
     climate: undefined,
     tipping: undefined,
     stats: { ...(next.stats ?? emptyStats()), peakPopulation: Math.max(next.stats?.peakPopulation ?? 0, LAST.population) },
+  };
+}
+
+// A mode that starts in a town that was already standing: the land around
+// it known, every earlier advancement learned, no tutorial or lessons, and a
+// short calm before anything happens.
+function standingTown(state: GameState, era: number, year: number, extra: string[], town: string[], start: Partial<GameState>): GameState {
+  const researched = [...TREE.filter((n) => !n.comingSoon && !n.secret && n.era < era).map((n) => n.id), ...extra];
+  const home = state.tiles[state.startTile];
+  for (const t of state.tiles) if (t.island === home.island || hexDistance(t, home) <= 6) t.revealed = true;
+  const next = layTown(
+    {
+      ...devJumpToEra(state, era),
+      // Paused until the player has read what the game is about (ModeIntro).
+      speed: 0,
+      year,
+      tutorialStep: TUTORIAL.length,
+      researched: Array.from(new Set([...state.researched, ...researched])),
+      lessonsSeen: LESSONS.map((l) => l.id),
+      plagueDone: true,
+      nextEventTick: 220,
+      nextMomentTick: 220,
+      calmUntil: 220,
+      sick: 0,
+      ...start,
+    },
+    town,
+  );
+  return {
+    ...next,
+    milestones: milestonesReached(next).map(([id]) => id),
+    seenTech: newResearch(next).map((n) => n.id),
+    stats: { ...(next.stats ?? emptyStats()), peakPopulation: Math.max(next.stats?.peakPopulation ?? 0, next.population) },
+  };
+}
+
+// General mode: a fortress town in the Middle Ages, a war chest, and a king
+// with orders (GENERAL).
+function applyGeneralStart(state: GameState): GameState {
+  const king = GENERAL.kings[Math.abs(state.seed) % GENERAL.kings.length];
+  return standingTown(state, 3, GENERAL.startYear, ["castles", "knights", "diplomacy", "navigation"], GENERAL.town, {
+    mode: "general",
+    resources: { ...GENERAL.resources },
+    population: GENERAL.population,
+    soldiers: GENERAL.soldiers,
+    spearmen: GENERAL.soldiers,
+    nextRaidTick: GENERAL.firstRaid,
+    general: { king, favour: GENERAL.favour.start, order: 0, war: [], paidAt: 0, askedAt: -1e6, won: 0, lost: 0, raidsWon: 0, defended: 0, siege: 0, foughtAt: 0 },
+    log: [`${GENERAL.startYear}. King ${king} has made you his General. Win his wars, and keep his favour.`],
+  });
+}
+
+// Independence: a well-run city in FREE.startYear, free of the old Crown,
+// which wants it back (FREE).
+function applyFreeStart(state: GameState): GameState {
+  const started = standingTown(state, 4, FREE.startYear, [], FREE.town, {
+    mode: "free",
+    resources: { ...FREE.resources },
+    population: FREE.population,
+    soldiers: FREE.soldiers,
+    spearmen: FREE.soldiers,
+    nextRaidTick: FREE.firstArmy,
+    free: { beaten: 0, recognised: false, held: 0 },
+    log: [`${FREE.startYear}. ${state.nation ?? DEFAULT_NATION} declare themselves free of the Crown. The Crown wants its colony back.`],
+  });
+  const kingdoms = started.kingdoms ? { ...started.kingdoms, [FREE.crown]: { ...started.kingdoms[FREE.crown], mood: FREE.crownMood } } : started.kingdoms;
+  return { ...started, kingdoms };
+}
+
+// ---- General mode: the king's war ----
+
+export const generalOrder = (state: GameState) => (state.general ? (GENERAL.orders[state.general.order] ?? null) : null);
+
+// Whether the king's current order is done.
+function orderDone(state: GameState): boolean {
+  const g = state.general;
+  const o = generalOrder(state);
+  if (!g || !o) return false;
+  switch (o.id) {
+    case "army":
+      return state.soldiers >= 20;
+    case "fleet":
+      return warshipsOf(state) >= 2;
+    case "declare":
+      return g.war.includes("steppe") || !!state.kingdoms?.steppe?.conquered;
+    case "raid":
+      return g.raidsWon >= 1;
+    case "steppe":
+      return !!state.kingdoms?.steppe?.conquered;
+    case "defend":
+      return g.defended >= 1;
+    case "reach":
+      return !!state.kingdoms?.reach?.conquered;
+  }
+}
+
+// The king hears how a battle went: his favour, and when we last fought.
+type GeneralNews = "raidWon" | "raidLost" | "defended" | "defendLost" | "conquered" | "conquestLost";
+function generalHears(state: GameState, news: GeneralNews): GameState {
+  const g = state.general;
+  if (!g) return state;
+  const F = GENERAL.favour;
+  const change = { raidWon: F.won, raidLost: F.lost, defended: F.defended, defendLost: F.defendLost, conquered: F.conquered, conquestLost: F.conquestLost }[news];
+  const won = news === "raidWon" || news === "defended" || news === "conquered";
+  return {
+    ...state,
+    general: {
+      ...g,
+      favour: Math.max(0, Math.min(100, g.favour + change)),
+      won: g.won + (won ? 1 : 0),
+      lost: g.lost + (won ? 0 : 1),
+      raidsWon: g.raidsWon + (news === "raidWon" ? 1 : 0),
+      defended: g.defended + (news === "defended" ? 1 : 0),
+      foughtAt: state.tick,
+    },
+  };
+}
+
+// The era's money, in a sentence ("florins").
+export const coinName = (state: GameState) => ERAS[state.era].currency.toLowerCase();
+// What the king pays us now, by his favour.
+export const kingsPay = (favour: number) => Math.round(GENERAL.pay.base + GENERAL.pay.perFavour * favour);
+// What he would give if we asked now (0: he says no), and why not.
+export function askKingError(state: GameState): string | null {
+  const g = state.general;
+  if (!g) return "Not now";
+  if (state.tick < g.askedAt + GENERAL.ask.every) return "He will not hear of money again so soon";
+  if (g.favour < 25) return "He is too displeased with you to give more";
+  return null;
+}
+export const kingsGrant = (state: GameState) => Math.round(Math.min(GENERAL.ask.most, (state.general?.favour ?? 0) * 2.2));
+
+export function siegeError(state: GameState): string | null {
+  if (!state.general) return "Not now";
+  if (state.general.siege >= GENERAL.siege.most) return `We have ${GENERAL.siege.most} already`;
+  if (!canAfford(state, GENERAL.siege.cost)) return "Not enough to pay for it";
+  return null;
+}
+// How much stronger siege engines make a conquest.
+export const siegeBoost = (state: GameState) => 1 + (state.general?.siege ?? 0) * GENERAL.siege.boost;
+
+export function declareWarError(state: GameState, kingdom: KingdomId): string | null {
+  const g = state.general;
+  const k = state.kingdoms?.[kingdom];
+  if (!g || !k) return "Not now";
+  if (k.conquered) return "It is ours already";
+  if (g.war.includes(kingdom)) return "We are already at war with them";
+  return null;
+}
+
+function updateGeneral(state: GameState): GameState {
+  const g = state.general;
+  if (state.mode !== "general" || !g || state.phase !== "playing" || state.finished || state.debrief) return state;
+  let next = state;
+  let gen = g;
+  const log: string[] = [];
+  // At war, they stay hostile until one of us wins.
+  if (gen.war.length && next.kingdoms) {
+    const kingdoms = { ...next.kingdoms };
+    for (const id of gen.war) if (kingdoms[id] && !kingdoms[id].conquered && kingdoms[id].mood > DIPLOMACY.hostile - 20) kingdoms[id] = { ...kingdoms[id], mood: DIPLOMACY.hostile - 20, treaty: false };
+    next = { ...next, kingdoms };
+  }
+  // Payday.
+  if (next.tick >= gen.paidAt + GENERAL.payday) {
+    const pay = gen.favour > 0 ? kingsPay(gen.favour) : 0;
+    gen = { ...gen, paidAt: next.tick };
+    next = { ...next, resources: gain(next.resources, { currency: pay }) };
+    log.push(`King ${gen.king} sends ${pay} ${coinName(next)} for the war${gen.favour >= 70 ? ", with his thanks" : gen.favour < 30 ? ", and a cold letter" : ""}.`);
+  }
+  // Sitting idle drains his patience.
+  if (next.tick > gen.foughtAt + GENERAL.idle.after) {
+    const before = gen.favour;
+    gen = { ...gen, favour: Math.max(0, gen.favour - GENERAL.idle.drain) };
+    if (Math.floor(before / 10) !== Math.floor(gen.favour / 10)) log.push(`King ${gen.king} grows impatient: "Where are my victories, General?"`);
+  }
+  // His orders, one after another.
+  if (orderDone({ ...next, general: gen })) {
+    const o = GENERAL.orders[gen.order];
+    if (o.id === "reach") {
+      const done = { ...next, general: { ...gen, favour: 100 }, finished: true, log: [`The Eastern Reach has fallen. King ${gen.king} makes you his Lord Marshal: the war is won.`, ...log, ...next.log].slice(0, 30) };
+      return { ...done, debrief: makeDebrief(done, "final") };
+    }
+    // Each order counts its own battles.
+    gen = { ...gen, order: gen.order + 1, favour: Math.min(100, gen.favour + GENERAL.favour.order), raidsWon: 0, defended: 0 };
+    next = { ...next, resources: gain(next.resources, { currency: o.reward }) };
+    log.push(`Order done: ${o.title}. King ${gen.king} sends ${o.reward} ${coinName(next)}. Next: ${GENERAL.orders[gen.order]?.title}.`);
+  }
+  next = { ...next, general: gen, log: log.length ? [...log.reverse(), ...next.log].slice(0, 30) : next.log };
+  if (gen.favour <= 0) {
+    const lost: GameState = { ...next, phase: "gameover", lostTo: "dismissed", log: [`King ${gen.king} has lost all patience. You are dismissed as General.`, ...next.log].slice(0, 30) };
+    return { ...lost, debrief: makeDebrief(lost, "loss") };
+  }
+  return next;
+}
+
+// ---- Independence: the Crown's armies, recognition, and a free people ----
+
+export function freeGoals(state: GameState) {
+  const f = state.free ?? { beaten: 0, recognised: false, held: 0 };
+  const steppe = state.kingdoms?.steppe;
+  const pop = Math.floor(state.population);
+  const happy = Math.round(state.meters.happiness);
+  return [
+    { id: "crown", title: "Hold our freedom", how: `Beat ${FREE.beat} of the Crown's armies when they land: build War Camps and train soldiers, and warships meet them at sea. Then the Crown gives up.`, done: f.recognised, status: f.recognised ? "The Crown recognises us" : `${f.beaten}/${FREE.beat} armies beaten` },
+    { id: "friends", title: "A friend abroad", how: "Make the Silk Steppe friendly (gifts, caravans, a port) and sign a treaty with them.", done: !!steppe?.treaty, status: steppe?.treaty ? "Treaty signed" : `The Steppe is ${moodOf(steppe?.mood ?? 0)}` },
+    { id: "people", title: `A free people of ${FREE.people}`, how: `Grow to ${FREE.people} people with happiness ${FREE.happy} or more: homes, food, and a reason to be glad.`, done: pop >= FREE.people && happy >= FREE.happy, status: `${pop}/${FREE.people} people · happiness ${happy}` },
+  ];
+}
+
+function updateFree(state: GameState): GameState {
+  const f = state.free;
+  if (state.mode !== "free" || !f || state.phase !== "playing" || state.finished || state.debrief) return state;
+  let next = state;
+  // Until it gives up, the Crown stays hostile.
+  const crown = next.kingdoms?.[FREE.crown];
+  if (crown && !f.recognised && !crown.conquered && crown.mood > FREE.crownMood + 20) next = { ...next, kingdoms: { ...next.kingdoms!, [FREE.crown]: { ...crown, mood: FREE.crownMood + 20, treaty: false } } };
+  const solved = freeGoals(next).every((g) => g.done);
+  const held = solved ? f.held + 1 : Math.max(0, f.held - 3);
+  next = { ...next, free: { ...f, held } };
+  if (held < FREE.hold) return next;
+  const done = { ...next, finished: true, log: [`${next.nation ?? "Our people"} are free, recognised, and thriving. Independence is won.`, ...next.log].slice(0, 30) };
+  return { ...done, debrief: makeDebrief(done, "final") };
+}
+
+// An army of the Crown was beaten: after FREE.beat, it gives up and recognises us.
+function crownBeaten(state: GameState, raid: Raid): GameState {
+  const f = state.free;
+  if (state.mode !== "free" || !f || f.recognised || raid.kingdom !== FREE.crown) return state;
+  const beaten = f.beaten + 1;
+  if (beaten < FREE.beat) return { ...state, free: { ...f, beaten }, log: [`That is ${beaten} of the Crown's armies beaten. ${FREE.beat - beaten} more, and they will have to let us go.`, ...state.log].slice(0, 30) };
+  const crown = state.kingdoms?.[FREE.crown];
+  return {
+    ...state,
+    free: { ...f, beaten, recognised: true },
+    kingdoms: crown ? { ...state.kingdoms!, [FREE.crown]: { ...crown, mood: 0, treaty: true } } : state.kingdoms,
+    revenge: state.revenge?.kingdom === FREE.crown ? null : state.revenge,
+    modifiers: { ...state.modifiers, happiness: state.modifiers.happiness + 10 },
+    log: [`The Crown gives up! It signs a treaty and recognises ${state.nation ?? "us"} as a free nation. The bells ring all day.`, ...state.log].slice(0, 30),
   };
 }
 
@@ -1630,7 +1891,9 @@ export function kingdomInfo(state: GameState, id: KingdomId): KingdomInfo {
   const classic = CLASSIC_KINGDOMS[id];
   if (classic) {
     const isle = ISLANDS[classic.island];
-    return { id, name: KINGDOMS[id].name, blurb: KINGDOMS[id].blurb, isle: { name: isle.name, x: isle.x, z: isle.z }, ring: 1, start: KINGDOMS[id].start, ...classic };
+    // Independence: the Eastern Reach is the old Crown.
+    const crown = state.mode === "free" && id === FREE.crown;
+    return { id, name: crown ? FREE.crownName : KINGDOMS[id].name, blurb: crown ? FREE.crownBlurb : KINGDOMS[id].blurb, isle: { name: isle.name, x: isle.x, z: isle.z }, ring: 1, start: KINGDOMS[id].start, ...classic };
   }
   const island = islandOfKingdom(id) ?? -1;
   const isle = state.world ? isleById(state.world.seed, island) : null;
@@ -1765,6 +2028,8 @@ export function treatyError(state: GameState, kingdom: KingdomId): string | null
   if (!k) return "Not yet";
   if (k.conquered) return "It is ours now";
   if (k.treaty) return "We already have a treaty";
+  if (state.general?.war.includes(kingdom)) return "We are at war with them";
+  if (state.mode === "free" && kingdom === FREE.crown && !state.free?.recognised) return "The Crown will not sign until it gives up";
   if (!state.researched.includes("diplomacy")) return "Learn Diplomacy first";
   if (moodOf(k.mood) !== "friendly") return "They must be friendly first";
   if (!canAfford(state, { currency: DIPLOMACY.treaty.coins })) return "Not enough coins";
@@ -1791,7 +2056,7 @@ export function raidOdds(state: GameState, kingdom: KingdomId) {
 
 // Conquest: the whole army against the kingdom (CONQUEST).
 function conquestStrength(state: GameState) {
-  return armyPower(state) + mercPower(state) + warshipsOf(state) * WARSHIP.raid * armsFactor(state);
+  return (armyPower(state) + mercPower(state) + warshipsOf(state) * WARSHIP.raid * armsFactor(state)) * siegeBoost(state);
 }
 
 export function conquestOdds(state: GameState, kingdom: KingdomId) {
@@ -1810,6 +2075,7 @@ export function conquestError(state: GameState, kingdom: KingdomId): string | nu
   if (state.assault) return "Our warriors are already at sea";
   if (state.assault) return "Our warriors are already at sea";
   if (k.treaty) return "We have a treaty with them";
+  if (state.general && !state.general.war.includes(kingdom)) return "Declare war on them first";
   if (state.tick < (state.raidedTick ?? -Infinity) + KINGDOM_RAID.wait) return "Our warriors are still recovering";
   if (state.soldiers < CONQUEST.minWarriors) return `Need at least ${CONQUEST.minWarriors} warriors`;
   return null;
@@ -1833,8 +2099,11 @@ function conquer(state: GameState, kingdom: KingdomId, fought?: { won: boolean; 
       if (id !== kingdom && !kingdoms[id].conquered) kingdoms[id] = { ...kingdoms[id], treaty: false, mood: Math.max(-100, kingdoms[id].mood + CONQUEST.fear) };
   } else kingdoms[kingdom] = { ...kingdoms[kingdom], treaty: false, mood: Math.max(-100, Math.min(DIPLOMACY.hostile - 10, kingdoms[kingdom].mood + KINGDOM_RAID.mood)), hurt: Math.min(0.6, (kingdoms[kingdom].hurt ?? 0) + KINGDOM_ARMY.hurt / 2) };
   const island = kingdomInfo(state, kingdom).island;
+  const heard = generalHears(counted, won ? "conquered" : "conquestLost");
   return withMeters({
-    ...counted,
+    ...heard,
+    // The siege engines are used up at their walls, win or lose.
+    general: heard.general ? { ...heard.general, siege: 0 } : heard.general,
     soldiers,
     spearmen: Math.min(spearmenOf(state), soldiers),
     kingdoms,
@@ -1887,7 +2156,8 @@ export function assaultRoster(state: GameState, mode: "raid" | "conquer"): { ros
     if (n) roster[k] = n;
   }
   roster.chief = 1;
-  return { roster, usBoost: base.usBoost, scale: base.scale, share };
+  // Siege engines help at their walls (General mode).
+  return { roster, usBoost: base.usBoost * (mode === "conquer" ? siegeBoost(state) : 1), scale: base.scale, share };
 }
 // Their side: how strong (as the dice would have it), their walls and towers.
 export function assaultSetup(state: GameState, assault: { kingdom: KingdomId; mode: "raid" | "conquer"; tick: number }, placements: Placed[]): BattleSetup {
@@ -1916,6 +2186,7 @@ export function kingdomRaidError(state: GameState, kingdom: KingdomId): string |
   if (state.plague) return "Not while the plague is coming";
   if (state.raid || state.legion) return "We are under attack ourselves";
   if (k.treaty) return "We have a treaty with them";
+  if (state.general && !state.general.war.includes(kingdom)) return "Declare war on them first";
   if (state.tick < (state.raidedTick ?? -Infinity) + KINGDOM_RAID.wait) return "Our warriors are still recovering";
   if (raidParty(state).sent < KINGDOM_RAID.minWarriors) return `Need at least ${Math.ceil(KINGDOM_RAID.minWarriors / KINGDOM_RAID.share)} warriors`;
   return null;
@@ -1959,7 +2230,7 @@ function raidKingdom(state: GameState, kingdom: KingdomId, fought?: { won: boole
       ...state.log,
     ].slice(0, 30),
   };
-  return withMeters(next);
+  return withMeters(generalHears(next, won ? "raidWon" : "raidLost"));
 }
 
 // Where ships sail from: a Shipyard, or the Grand Harbour once finished.
@@ -4211,7 +4482,9 @@ export function mercCost(state: GameState) {
 }
 export function mercError(state: GameState) {
   if (state.mode === "last" || state.mp) return "Not in this game";
-  if (mercsOf(state) + MERCS.band > MERCS.most) return `At most ${MERCS.most} mercenaries at once`;
+  // A General with the King's purse may hire twice as many.
+  const most = MERCS.most * (state.mode === "general" ? 2 : 1);
+  if (mercsOf(state) + MERCS.band > most) return `At most ${most} mercenaries at once`;
   if (!canAfford(state, mercCost(state))) return `Costs ${mercCost(state).currency} ${ERAS[state.era].currency.toLowerCase()}`;
   return null;
 }
@@ -4713,8 +4986,8 @@ function knowledgeReady(state: GameState): GameState {
     ...state,
     knowledgeNotified: [...told, ...fresh.map((n) => n.id)],
     log: [
-      state.mode === "last"
-        ? `Your scientists: "We know enough for ${node.name} now. Open Advancements to research it."`
+      state.mode
+        ? `Your scholars: "We know enough for ${node.name} now. Open Advancements to research it."`
         : `Elder Ama: "We have learned enough for ${node.name}. Open Advancements to spend our Knowledge."`,
       ...state.log,
     ].slice(0, 30),
@@ -5050,6 +5323,7 @@ function tickOnce(state: GameState): GameState {
   const last = next.mode === "last";
   if (!inTutorial) next = last ? next : updateTipping(updateClimate(updateRebellion(updatePlague(updateDisasters(updateDrought(updateLegion(updateRaids(updatePows(updateStrike(next))))))))));
   next = updateLast(next);
+  next = updateFree(updateGeneral(next));
   next = updateHunters(next);
   next = updateCarbon(next);
   next = updateFatigue(next);
@@ -6254,7 +6528,8 @@ function raidWon(state: GameState, raid: Raid, losses: number, spears: number, s
     log: [`${how}Raiders driven off!${losses ? ` ${losses} warrior${losses > 1 ? "s" : ""} fell.` : ""} They left behind ${amountText(state, spoils)}.`, ...state.log].slice(0, 30),
   };
   const caught = taken ?? Math.round(raid.strength * POWS.caught * (0.7 + mulberry32(state.seed + raid.startTick * 37)() * 0.6));
-  return raid.rival ? next : takePrisoners(next, caught, raid.kingdom, raid.kingdom ? kingdomName(state, raid.kingdom) : "raiders");
+  const heard = crownBeaten(generalHears(next, "defended"), raid);
+  return raid.rival ? next : takePrisoners(heard, caught, raid.kingdom, raid.kingdom ? kingdomName(state, raid.kingdom) : "raiders");
 }
 
 // Prisoners of war (Medieval on): those caught after a fight we won.
@@ -6316,7 +6591,7 @@ function raidLost(state: GameState, raid: Raid, losses: number, spears: number, 
   });
   const soldiers = Math.max(0, state.soldiers - losses);
   return {
-    ...lost,
+    ...generalHears(lost, "defendLost"),
     raid: null,
     battle: showFight ? raidBattle(state, raid) : null,
     soldiers,
@@ -7691,6 +7966,41 @@ function step(state: GameState, action: Action): GameState {
       const error = action.mode === "raid" ? kingdomRaidError(state, action.kingdom) : conquestError(state, action.kingdom);
       if (error || state.mp) return state;
       return { ...state, assault: { kingdom: action.kingdom, mode: action.mode, tick: state.tick } };
+    }
+
+    case "declareWar": {
+      if (declareWarError(state, action.kingdom) || !state.general) return state;
+      const k = state.kingdoms![action.kingdom];
+      const g = state.general;
+      return withMeters({
+        ...state,
+        general: { ...g, war: [...g.war, action.kingdom], favour: Math.min(100, g.favour + GENERAL.favour.declare) },
+        kingdoms: { ...state.kingdoms!, [action.kingdom]: { ...k, treaty: false, port: false, mood: Math.min(k.mood, DIPLOMACY.hostile - 20) } },
+        log: [`By order of King ${g.king}, we declare war on ${kingdomName(state, action.kingdom)}! Their armies will come for us too.`, ...state.log].slice(0, 30),
+      });
+    }
+
+    case "askKing": {
+      const g = state.general;
+      if (!g || askKingError(state)) return state;
+      const gold = kingsGrant(state);
+      return withMeters({
+        ...state,
+        general: { ...g, askedAt: state.tick, favour: Math.max(0, g.favour - GENERAL.ask.cost) },
+        resources: gain(state.resources, { currency: gold }),
+        log: [`King ${g.king} grumbles, but sends ${gold} ${coinName(state)}.`, ...state.log].slice(0, 30),
+      });
+    }
+
+    case "buySiege": {
+      const g = state.general;
+      if (!g || siegeError(state)) return state;
+      return withMeters({
+        ...state,
+        general: { ...g, siege: g.siege + 1 },
+        resources: spend(state.resources, GENERAL.siege.cost),
+        log: [`A siege engine is built: ${g.siege + 1} ready for the next conquest.`, ...state.log].slice(0, 30),
+      });
     }
 
     case "assaultCancel":

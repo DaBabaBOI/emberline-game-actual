@@ -4296,6 +4296,62 @@ export const LAST = {
   stars: [2025, 2050] as [number, number],
 };
 
+// General mode: a military campaign in the Middle Ages, for a king. We start
+// in a fortress town with a war chest; the king pays us every `payday` ticks
+// (`pay.base` + `pay.perFavour` x his favour), and we may ask him for more
+// once every `ask.every` ticks (it costs a little favour). His favour (0-100)
+// rises with victories and orders done, falls with defeats, and slowly drains
+// when we sit idle for `idle.after` ticks. At 0 we are dismissed (the game is
+// lost). Siege engines make a conquest easier (`boost` each, up to `most`),
+// and are used up by it. The campaign: his orders, one after another.
+export const GENERAL = {
+  startYear: 1250,
+  population: 34,
+  soldiers: 8,
+  resources: { food: 260, wood: 240, stone: 160, knowledge: 60, currency: 450 },
+  town: ["castle", "warcamp", "warcamp", "townhouse", "townhouse", "farm", "farm", "farm", "farm", "farm", "farm", "market", "smithy", "granary", "temple", "well", "windmill", "woodcutter", "woodcutter", "quarry", "dock", "shipyard"],
+  firstRaid: 500,
+  favour: { start: 60, won: 6, lost: -10, defended: 5, defendLost: -9, conquered: 18, conquestLost: -14, order: 8, declare: 3 },
+  payday: 320,
+  pay: { base: 40, perFavour: 1.4 },
+  ask: { every: 260, cost: 6, most: 220 },
+  idle: { after: 700, drain: 0.012 },
+  siege: { cost: { wood: 40, currency: 70 }, boost: 0.12, most: 4 },
+  kings: ["Aldric the Grey", "Osric the Bold", "Edmund the Stern", "Harald Longbeard", "Leofric the Proud", "Baldwin the Restless"],
+  orders: [
+    { id: "army", title: "Raise an army of 20", text: "\"A general without soldiers is just a man with a sword. Raise twenty fighters, and quickly.\"", reward: 120 },
+    { id: "fleet", title: "Two warships", text: "\"Our enemies live across the water. Build me two warships.\"", reward: 100 },
+    { id: "declare", title: "Declare war on the Silk Steppe", text: "\"The Steppe merchants grow rich and laugh at us. Declare war on them.\"", reward: 60 },
+    { id: "raid", title: "Win a raid", text: "\"Show them our steel. Raid one of their islands and come back with their silver.\"", reward: 180 },
+    { id: "steppe", title: "Take the Silk Steppe", text: "\"Enough raids. Take the Silk Steppe for the crown: siege engines will help at their walls.\"", reward: 280 },
+    { id: "defend", title: "Beat an army on our shore", text: "\"The Eastern Reach is afraid of us now, and afraid kings attack. When their army lands, smash it.\"", reward: 200 },
+    { id: "reach", title: "Crush the Eastern Reach", text: "\"One kingdom left. Crush the Eastern Reach and you will be my Lord Marshal.\"", reward: 0 },
+  ] as { id: "army" | "fleet" | "declare" | "raid" | "steppe" | "defend" | "reach"; title: string; text: string; reward: number }[],
+};
+
+// Independence: right after the Middle Ages (the Industrial era, in 1776),
+// a well-run city declares itself free of the old Crown across the sea. The
+// Crown (the classic map's Eastern Reach, renamed) sends armies to take it
+// back; beat `beat` of them and it gives up and recognises us. A treaty with
+// the Silk Steppe, and `people` happy people (happiness `happy`+), held for
+// `hold` ticks, win the game.
+export const FREE = {
+  startYear: 1776,
+  population: 60,
+  soldiers: 12,
+  resources: { food: 320, wood: 280, stone: 220, knowledge: 80, currency: 300 },
+  town: ["castle", "warcamp", "warcamp", "townhouse", "townhouse", "townhouse", "farm", "farm", "farm", "farm", "farm", "farm", "farm", "market", "guildhall", "university", "library", "cathedral", "granary", "windmill", "windmill", "well", "well", "aqueduct", "baths", "smithy", "woodcutter", "woodcutter", "quarry", "dock", "shipyard"],
+  crown: "reach",
+  crownName: "the Crown",
+  crownBlurb: "Our old rulers across the sea. They want their colony back, and they have a big army.",
+  crownMood: -75,
+  firstArmy: 260,
+  beat: 3,
+  people: 90,
+  happy: 50,
+  hold: 40,
+};
+
 // Build to Last's guided start: short steps with the pointing hand.
 export const LAST_TUTORIAL: { id: string; text: string; build?: string }[] = [
   { id: "problems", text: "Start with your people. Click Home and food to see the first steps." },

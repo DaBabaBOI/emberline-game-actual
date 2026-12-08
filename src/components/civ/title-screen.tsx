@@ -227,6 +227,26 @@ export function TitleScreen({
                 onClick={() => start({ nation, mode: "last" })}
                 testId="start-last"
               />
+              <ModeCard
+                icon="sword"
+                title="General"
+                blurb="The King has made you his General. Spend his gold on an army and a fleet, declare war, and take both kingdoms across the sea."
+                facts={["Starts in 1250 in a fortress town, with a war chest", "The King's orders, his favour, and you can talk to him", "Lead every raid and conquest yourself"]}
+                tone="bg-red-800 hover:bg-red-700"
+                action="Serve the King"
+                onClick={() => start({ nation, mode: "general" })}
+                testId="start-general"
+              />
+              <ModeCard
+                icon="scroll"
+                title="Independence"
+                blurb="Right after the Middle Ages: your well-run city declares itself free, and the old Crown sends its armies to take it back."
+                facts={["Starts in 1776 with a whole city already built", "Beat the Crown, make a friend abroad, grow a free people", "Battles, prisoners and diplomacy"]}
+                tone="bg-indigo-700 hover:bg-indigo-600"
+                action="Declare independence"
+                onClick={() => start({ nation, mode: "free" })}
+                testId="start-free"
+              />
             </div>
           </div>
 
