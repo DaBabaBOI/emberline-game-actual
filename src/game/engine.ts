@@ -1296,6 +1296,7 @@ function pickEvent(roll: number, state: GameState) {
   const weights = EVENTS.map((e) =>
     e.id === state.lastEvent ||
     (e.era ?? 0) > state.era ||
+    (e.until !== undefined && state.era > e.until) ||
     (e.id === "sacred-grove" && !grovePossible) ||
     (e.id === "river-spirits" && !riverChoicePossible(state)) ||
     // A kingdom we conquered sends no more envoys, demands or pleas (and, in an
