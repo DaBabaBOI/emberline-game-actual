@@ -1404,7 +1404,10 @@ function Army({
       const strike = t - f.struckAt < blowTime ? (t - f.struckAt) / blowTime : undefined;
       const fallen = f.alive ? 0 : Math.min(1, (t - f.diedAt) / 0.45);
       const big = f.kind === "brute" ? 1.75 : f.kind === "chief" ? 1.6 : f.kind === "torch" ? 1.3 : f.kind === "merc" ? 1.55 : 1.45;
-      const tunic = us
+      // Allies who rode in to help wear their own kingdom's teal.
+      const tunic = "ally" in f && f.ally
+        ? "#0f766e"
+        : us
         ? ({ chief: "#7c3aed", spearman: "#3f5f8a", archer: "#2f6b4f", rider: "#4b5e9a", merc: "#8a6d2b" } as Record<string, string>)[f.kind] ?? "#5b6f8a"
         : f.kind === "torch"
           ? "#c2410c"
@@ -1584,19 +1587,19 @@ function Army({
 
   return (
     <>
-      <Figures agents={clubs} max={44} weapon={era >= 2 ? "sword" : "club"} colorKey="club" />
-      <Figures agents={spears} max={44} weapon="spear" colorKey="spear" />
-      <Figures agents={bows} max={44} weapon="bow" colorKey="bow" />
-      <Figures agents={riders} max={44} weapon={era >= 2 ? "sword" : "spear"} colorKey="rider" />
-      <Figures agents={mercs} max={44} weapon="sword" colorKey="merc" />
+      <Figures agents={clubs} max={56} weapon={era >= 2 ? "sword" : "club"} colorKey="club" />
+      <Figures agents={spears} max={56} weapon="spear" colorKey="spear" />
+      <Figures agents={bows} max={56} weapon="bow" colorKey="bow" />
+      <Figures agents={riders} max={56} weapon={era >= 2 ? "sword" : "spear"} colorKey="rider" />
+      <Figures agents={mercs} max={56} weapon="sword" colorKey="merc" />
       <Figures agents={chiefs} max={2} weapon="sword" colorKey="chief" />
-      <Figures agents={raiders} max={44} weapon={roman ? "sword" : "club"} gear={roman ? "roman" : undefined} colorKey={roman ? "roman" : "raider"} />
-      <Figures agents={bowmen} max={44} weapon="bow" colorKey="bowman" />
-      <Figures agents={horsemen} max={44} weapon="club" colorKey="horseman" />
+      <Figures agents={raiders} max={56} weapon={roman ? "sword" : "club"} gear={roman ? "roman" : undefined} colorKey={roman ? "roman" : "raider"} />
+      <Figures agents={bowmen} max={56} weapon="bow" colorKey="bowman" />
+      <Figures agents={horsemen} max={56} weapon="club" colorKey="horseman" />
       <Horses mounts={mounts} max={HORSE_PARTS.length * 44} />
-      <Marks marks={pickedMarks} max={44} color="#67e8f9" inner={0.19} outer={0.24} />
+      <Marks marks={pickedMarks} max={56} color="#67e8f9" inner={0.19} outer={0.24} />
       <Marks marks={heroMarks} max={1} color="#fcd34d" inner={0.2} outer={0.28} />
-      <Marks marks={goalMarks} max={44} color="#67e8f9" inner={0.05} outer={0.1} opacity={0.6} />
+      <Marks marks={goalMarks} max={56} color="#67e8f9" inner={0.05} outer={0.1} opacity={0.6} />
       {/* Running away: a pale ring (ours can be turned back by fighting as them). */}
       <Marks marks={runMarks} max={88} color="#f5f5f4" inner={0.15} outer={0.19} opacity={0.75} />
       <Bars bars={bars} max={88} />

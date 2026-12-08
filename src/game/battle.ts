@@ -333,7 +333,21 @@ export interface BattleSetup {
   // How hard each side is to break (1: as usual; less: steadier, like the
   // Roman legion).
   discipline?: { us?: number; them?: number };
+  // Help arriving partway through: more of theirs over a hill, or friends
+  // of ours (allies) riding in, at `at` seconds, from one side or behind.
+  waves?: Wave[];
 }
+
+export interface Wave {
+  at: number;
+  side: Side;
+  from: "left" | "right" | "back";
+  kinds: FighterKind[];
+  // Who they are (allies: the kingdom's name).
+  who?: string;
+}
+// How long before a wave arrives the horns are heard.
+export const WAVE_WARN = 4;
 
 export interface Fighter {
   id: number;
@@ -374,6 +388,8 @@ export interface Fighter {
   fled: boolean;
   // The formation they were told to keep (ours), if any.
   form: Formation | null;
+  // Came with a wave of allies (theirs to lose, not ours).
+  ally?: boolean;
 }
 
 // What happened, for the battle's running story (`good`: good news for us).
@@ -430,48 +446,54 @@ export interface BattleSim {
   told: Record<string, number>;
   // When the chief last rallied our people.
   ralliedAt: number;
+  // Which of the setup's waves have arrived.
+  came: boolean[];
+}
+
+function addFighter(fighters: Fighter[], setup: BattleSetup, p: Placed, side: Side, ally = false) {
+  const spec = FIGHTERS[p.kind];
+  const boost = spec.still ? 1 : side === "us" ? setup.usBoost : setup.themBoost;
+  const hp = spec.hp * Math.sqrt(boost);
+  const f: Fighter = {
+    id: fighters.length,
+    side,
+    kind: p.kind,
+    x: p.x,
+    z: p.z,
+    hp,
+    maxHp: hp,
+    cd: 0.2 + (fighters.length % 5) * 0.08,
+    target: -1,
+    retarget: 0,
+    kx: 0,
+    kz: 0,
+    alive: true,
+    struckAt: -9,
+    hurtAt: -9,
+    diedAt: -1,
+    heading: side === "us" ? Math.PI : 0,
+    flung: 0,
+    moving: false,
+    run: 0,
+    away: 0,
+    goal: null,
+    holding: false,
+    morale: 100,
+    routed: false,
+    routedAt: -9,
+    calm: 0,
+    fled: false,
+    form: null,
+  };
+  if (ally) f.ally = true;
+  fighters.push(f);
+  return f;
 }
 
 export function startBattle(setup: BattleSetup): BattleSim {
   const fighters: Fighter[] = [];
-  const add = (p: Placed, side: Side) => {
-    const spec = FIGHTERS[p.kind];
-    const boost = spec.still ? 1 : side === "us" ? setup.usBoost : setup.themBoost;
-    const hp = spec.hp * Math.sqrt(boost);
-    fighters.push({
-      id: fighters.length,
-      side,
-      kind: p.kind,
-      x: p.x,
-      z: p.z,
-      hp,
-      maxHp: hp,
-      cd: 0.2 + (fighters.length % 5) * 0.08,
-      target: -1,
-      retarget: 0,
-      kx: 0,
-      kz: 0,
-      alive: true,
-      struckAt: -9,
-      hurtAt: -9,
-      diedAt: -1,
-      heading: side === "us" ? Math.PI : 0,
-      flung: 0,
-      moving: false,
-      run: 0,
-      away: 0,
-      goal: null,
-      holding: false,
-      morale: 100,
-      routed: false,
-      routedAt: -9,
-      calm: 0,
-      fled: false,
-      form: null,
-    });
-  };
-  setup.ours.forEach((p) => add(p, "us"));
-  setup.theirs.forEach((p) => add(p, "them"));
+  setup.ours.forEach((p) => addFighter(fighters, setup, p, "us"));
+  setup.theirs.forEach((p) => addFighter(fighters, setup, p, "them"));
   return {
     setup,
     t: 0,
@@ -486,7 +508,43 @@ export function startBattle(setup: BattleSetup): BattleSim {
     events: [],
     told: {},
     ralliedAt: -99,
+    came: (setup.waves ?? []).map(() => false),
   };
+}
+
+// Where a wave comes in from, in words (we look up the field, towards them).
+const waveWhere = (w: Wave) => (w.from === "back" ? (w.side === "us" ? "from behind us" : "from behind them") : `on the ${w.from}`);
+// Horns before a wave, then the wave itself: on the edge of the field, in a
+// loose column, heading in. Whoever they come to help takes heart; the other
+// side loses some.
+function waves(sim: BattleSim) {
+  const list = sim.setup.waves ?? [];
+  list.forEach((w, i) => {
+    if (sim.came[i]) return;
+    const good = w.side === "us";
+    const dir = w.from === "left" ? -1 : w.from === "right" ? 1 : 0;
+    const spot = { x: dir * (HALF_W - 0.4), z: w.from === "back" ? (good ? 3.8 : -3.8) : good ? 1.3 : -1.3 };
+    if (sim.t >= w.at - WAVE_WARN)
+      tell(sim, `wave-warn-${i}`, good, good ? `Horns ${waveWhere(w)}: ${w.who ?? "friends"} coming to help us!` : `Horns ${waveWhere(w)}: more of them are coming!`, 999, spot, 0.15);
+    if (sim.t < w.at) return;
+    sim.came[i] = true;
+    const n = w.kinds.length;
+    w.kinds.forEach((kind, j) => {
+      const p: Placed =
+        w.from === "back"
+          ? { kind, x: (j - (n - 1) / 2) * 0.5, z: (good ? 1 : -1) * (4.3 - (j % 2) * 0.35) }
+          : { kind, x: dir * (HALF_W - 0.1 - (j % 2) * 0.35), z: spot.z + (Math.floor(j / 2) - (n - 1) / 4) * 0.42 };
+      const f = addFighter(sim.fighters, sim.setup, fitSpot(sim.field, p), w.side, good);
+      f.heading = Math.atan2(-f.x, (good ? -1 : 1) - f.z);
+      f.cd = 0.4 + (j % 4) * 0.1;
+    });
+    for (const f of sim.fighters) {
+      if (!fighting(f)) continue;
+      if (f.side === w.side) f.morale = Math.min(100, f.morale + 15);
+      else shaken(sim, f, 8);
+    }
+    tell(sim, `wave-${i}`, good, good ? `${w.who ?? "Our friends"} ride in ${waveWhere(w)}!` : `More of them pour in ${waveWhere(w)}!`, 999, spot, 0.5);
+  });
 }
 
 // News for the story, at most once every `every` seconds for each `key`.
@@ -719,6 +777,7 @@ export function stepBattle(sim: BattleSim) {
   if (sim.over) return;
   sim.t += DT;
   sim.steps++;
+  if (sim.setup.waves?.length) waves(sim);
   const { fighters, field } = sim;
   const tactic = sim.setup.tactic ?? "rush";
   for (const f of fighters) {
@@ -1045,8 +1104,8 @@ export interface BattleResult {
 export function battleResult(sim: BattleSim): BattleResult {
   const fell: Partial<Record<FighterKind, number>> = {};
   const mobile = sim.fighters.filter((f) => !FIGHTERS[f.kind].still);
-  for (const f of mobile) if (!f.alive && !f.fled && f.side === "us") fell[f.kind] = (fell[f.kind] ?? 0) + 1;
-  const ran = (side: Side) => mobile.filter((f) => f.side === side && (f.fled || (f.alive && f.routed))).length;
+  for (const f of mobile) if (!f.alive && !f.fled && f.side === "us" && !f.ally) fell[f.kind] = (fell[f.kind] ?? 0) + 1;
+  const ran = (side: Side) => mobile.filter((f) => f.side === side && !f.ally && (f.fled || (f.alive && f.routed))).length;
   return {
     won: sim.won,
     fell,
@@ -1276,6 +1335,30 @@ export function enemyLineup(
   });
   const field = fieldOf(seed, biome);
   return { theirs: theirs.map((p) => fitSpot(field, p)), themBoost: scale, tactic };
+}
+
+// Twists, so no two big fights go the same way: more of theirs over a hill
+// partway through (a relief force from behind, when we attack them), and
+// friends of ours riding in when a kingdom we have a treaty with is near.
+// From the Bronze Age on; seeded, so a replay sees the same.
+export function planWaves(o: { seed: number; era: number; theirs: Placed[]; attack?: "raid" | "conquer"; big: boolean; ally?: string }): Wave[] {
+  const rand = mulberry32(o.seed * 31 + 11);
+  const out: Wave[] = [];
+  const mobile = o.theirs.filter((p) => !FIGHTERS[p.kind].still);
+  const flank = (): "left" | "right" => (rand() < 0.5 ? "left" : "right");
+  const theirChance = o.attack === "conquer" ? 0.55 : o.attack === "raid" ? 0.35 : o.big ? 0.5 : 0.2;
+  if (o.era >= 1 && mobile.length >= 5 && rand() < theirChance) {
+    const pool = mobile.map((p) => p.kind).filter((k) => !shoots(k));
+    const n = Math.max(3, Math.min(10, Math.round(mobile.length * (0.25 + rand() * 0.15))));
+    const kinds = Array.from({ length: n }, () => pool[Math.floor(rand() * pool.length)] ?? "raider");
+    out.push({ at: 6 + Math.floor(rand() * 8), side: "them", from: o.attack ? "back" : flank(), kinds });
+  }
+  if (o.ally && o.era >= 1 && rand() < (o.attack ? 0.3 : 0.4)) {
+    const n = 3 + Math.floor(rand() * 4);
+    const kinds = Array.from({ length: n }, (_, i): FighterKind => (o.era >= 2 && i % 3 === 0 ? "rider" : i % 3 === 1 ? "archer" : "spearman"));
+    out.push({ at: 8 + Math.floor(rand() * 8), side: "us", from: flank(), kinds, who: o.ally });
+  }
+  return out;
 }
 
 // A people defending its island: their army in a line behind palisades
