@@ -24,6 +24,7 @@ import {
   fighting as stillFighting,
   heightAt,
   inOurZone,
+  pickCaptain,
   rallyReady,
   shoots,
   startBattle,
@@ -419,6 +420,7 @@ function BattleScreen() {
           ? `They left behind ${amountText(state, spoils)}.`
           : "They will take what they came for.";
   const plan = TACTICS[preview.tactic ?? "rush"];
+  const leads = !!preview.captain && pickCaptain(preview.theirs.map((p, id) => ({ ...p, id, side: "them" as const }))) >= 0;
   // How many practice battles their chiefs studied on ground like this (raids only: a people at home holds its walls).
   const lessons = assault || !raid ? 0 : studied(field.biome, raid.kingdom || raid.roman ? "army" : (raid.kind ?? "party"), state.era);
   const sel = phase === "fight" ? picked : [];
@@ -473,6 +475,12 @@ function BattleScreen() {
           <p className="mt-0.5 text-xs text-amber-200" data-testid="battle-plan">
             Their plan: <span className="font-semibold">{plan.name}</span>. {plan.hint}
             {lessons > 0 && <span className="text-white/60"> Their chiefs studied {lessons} practice battles on ground like this before choosing it.</span>}
+            {leads && (
+              <span className="text-rose-200" data-testid="battle-captain">
+                {" "}
+                Their {preview.captain} leads them: he wears a crown and carries their banner. He never runs, and those who flee rally to him: bring him down and they will all lose heart.
+              </span>
+            )}
           </p>
           <p className="mt-0.5 text-xs text-emerald-200" data-testid="battle-ground">
             The ground: {BIOMES[field.biome]} Fought in {sky.name}.
@@ -1403,7 +1411,8 @@ function Army({
       const blowTime = shoots(f.kind) ? 0.6 : 0.45;
       const strike = t - f.struckAt < blowTime ? (t - f.struckAt) / blowTime : undefined;
       const fallen = f.alive ? 0 : Math.min(1, (t - f.diedAt) / 0.45);
-      const big = f.kind === "brute" ? 1.75 : f.kind === "chief" ? 1.6 : f.kind === "torch" ? 1.3 : f.kind === "merc" ? 1.55 : 1.45;
+      const lead = "captain" in f && !!f.captain;
+      const big = (f.kind === "brute" ? 1.75 : f.kind === "chief" ? 1.6 : f.kind === "torch" ? 1.3 : f.kind === "merc" ? 1.55 : 1.45) * (lead ? 1.15 : 1);
       // Allies who rode in to help wear their own kingdom's teal.
       const tunic = "ally" in f && f.ally
         ? "#0f766e"
@@ -1430,7 +1439,7 @@ function Army({
         phase: f.id * 0.7,
         strike: f.alive ? strike : undefined,
         fallen,
-        crown: f.kind === "chief",
+        crown: f.kind === "chief" || lead,
         cheer: f.alive && won !== null && (us ? won : !won),
         riding: riding && !fallen,
       };
@@ -1498,7 +1507,7 @@ function Army({
       const them = s.fighters.filter((f) => f.side === "them" && !FIGHTERS[f.kind].still);
       const cx = them.reduce((n, f) => n + f.x, 0) / Math.max(1, them.length);
       const cz = them.reduce((n, f) => n + f.z, 0) / Math.max(1, them.length);
-      const pick = them.find((f) => f.kind === "brute") ?? [...them].sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0];
+      const pick = them.find((f) => f.captain) ?? them.find((f) => f.kind === "brute") ?? [...them].sort((a, b) => Math.hypot(a.x - cx, a.z - cz) - Math.hypot(b.x - cx, b.z - cz))[0];
       bearer.current = { sim: s, id: pick ? pick.id : -1 };
     }
     const carry = (g: Group | null, f: { x: number; z: number; alive: boolean; diedAt: number; heading: number; kind: FighterKind; fled?: boolean } | undefined) => {
