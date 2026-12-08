@@ -6790,7 +6790,10 @@ function updateRaids(state: GameState): GameState {
       Math.max(
         2,
         Math.round(
-          (2 + state.tick / RAID_GROWTH_TICKS + state.population / GROWTH_PRESSURE.raidersPerPeople) *
+          // (General and Independence start late in history: their enemies
+          // come as big as they would by then.)
+          (2 + (state.tick + (state.mode === "general" ? GENERAL.raidHeadStart : state.mode === "free" ? FREE.raidHeadStart : 0)) / RAID_GROWTH_TICKS + state.population / GROWTH_PRESSURE.raidersPerPeople) *
+            (state.mode === "free" && from_ === FREE.crown ? FREE.crownArmy : 1) *
             DIFFICULTIES[state.difficulty].raiders *
             RAID_KINDS[kind].size *
             (revenge ? KINGDOM_RAID.revengeSize : 1) *
