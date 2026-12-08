@@ -160,7 +160,7 @@ import { generateMap, ISLANDS, isLand, revealAround, riverPath, terrainHeight } 
 import { mulberry32 } from "./noise";
 import { COUNCIL, LAWS, leanOn } from "./council";
 import { ECONOMY, FORTUNES, INCOME, LEVELS, economyEffects, economyMood, hasEconomy, incomeOf, levelFor, startingLuck, unpaid, wageBill } from "./economy";
-import { MAX_FIGHTERS, defenderLineup, enemyLineup, fieldOf, inOurZone, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
+import { MAX_FIGHTERS, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
 import { sealMatches, sealOf } from "./seal";
 import { generateWorld, growWorld, homeName, isleById, islandOfKingdom, islesNear, kingdomIdOf } from "./world";
 import { CHAPTERS, type Objective } from "./story";
@@ -2175,7 +2175,8 @@ export function assaultSetup(state: GameState, assault: { kingdom: KingdomId; mo
   const conquest = assault.mode === "conquer";
   const strength = (conquest ? kingdomDefense(state, assault.kingdom) : kingdomRaidDefense(state, assault.kingdom)) * DIFFICULTIES[state.difficulty].raiders;
   const { theirs, themBoost, tactic } = defenderLineup(Math.max(2, Math.round(strength)), seed, state.era, conquest ? 4 + state.era : 2 + Math.floor(state.era / 2), conquest ? Math.min(4, 1 + Math.floor(state.era / 2)) : 0, biome);
-  return { seed, ours, theirs, usBoost, themBoost, tactic, biome };
+  const waves = planWaves({ seed, era: state.era, theirs, attack: assault.mode, big: true, ally: allyName(state, assault.kingdom) });
+  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves };
 }
 export const assaulting = (state: GameState) => !!state.assault;
 
@@ -6647,10 +6648,18 @@ export function commandSetup(state: GameState, raid: Raid, placements: Placed[])
   // The legion fights like an army: in ranks, with its strongest at the front.
   const kind = raid.kingdom || raid.roman ? "army" : (raid.kind ?? "party");
   const { theirs, themBoost, tactic } = enemyLineup(raid.strength, kind, seed, state.era, biome);
+  const waves = planWaves({ seed, era: state.era, theirs, big: kind === "army" || raid.strength >= 10, ally: allyName(state, raid.kingdom) });
   // Roman soldiers are drilled: better arms, and they hold their nerve where
   // raiders break and run.
-  if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { them: 0.6 } };
-  return { seed, ours, theirs, usBoost, themBoost, tactic, biome };
+  if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { them: 0.6 }, waves };
+  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves };
+}
+
+// A kingdom with a treaty with us (not the one we're fighting) that may send
+// help to a battle.
+function allyName(state: GameState, not?: KingdomId | null): string | undefined {
+  const k = Object.entries(state.kingdoms ?? {}).find(([id, k]) => k.treaty && !k.conquered && id !== not);
+  return k ? `Warriors of ${kingdomName(state, k[0] as KingdomId)}` : undefined;
 }
 
 // The ground a battle is fought on: what the land is like where our warriors
