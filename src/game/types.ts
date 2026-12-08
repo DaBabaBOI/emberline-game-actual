@@ -326,6 +326,8 @@ export interface EventCard {
   realWorld: string;
   // The earliest era this card can appear in (default: the Stone Age).
   era?: number;
+  // The last era it can appear in (a Stone Age card should not turn up in 1776).
+  until?: number;
 }
 
 export interface GameState {
