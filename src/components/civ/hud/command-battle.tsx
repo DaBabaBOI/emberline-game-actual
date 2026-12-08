@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { Color, Matrix4, Object3D, Vector3, type Group, type InstancedMesh } from "three";
 import { useGame } from "@/components/civ/game-provider";
@@ -899,17 +899,15 @@ function Shake({ amountRef }: { amountRef: React.RefObject<number> }) {
 // The view follows the fight: the middle of everyone still fighting, drifting
 // there slowly (you can still turn and zoom as you like).
 function Follow({ focusRef }: { focusRef: React.RefObject<{ x: number; z: number } | null> }) {
-  const controls = useThree((st) => st.controls) as unknown as { target: Vector3 } | null;
-  useFrame(({ camera }, delta) => {
+  useFrame((st, delta) => {
+    const controls = st.controls as unknown as { target: Vector3 } | null;
     const f = focusRef.current;
     if (!controls?.target || !f) return;
     const k = 1 - Math.exp(-Math.min(delta, 0.1) * 1.2);
     const dx = (f.x - controls.target.x) * k;
     const dz = (f.z - controls.target.z) * k;
-    controls.target.x += dx;
-    controls.target.z += dz;
-    camera.position.x += dx;
-    camera.position.z += dz;
+    controls.target.set(controls.target.x + dx, controls.target.y, controls.target.z + dz);
+    st.camera.position.set(st.camera.position.x + dx, st.camera.position.y, st.camera.position.z + dz);
   }, -1.5);
   return null;
 }
