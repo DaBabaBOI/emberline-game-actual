@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Canvas, useFrame, type ThreeEvent } from "@react-three/fiber";
+import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
 import { Color, Matrix4, Object3D, Vector3, type Group, type InstancedMesh } from "three";
 import { useGame } from "@/components/civ/game-provider";
@@ -449,7 +449,7 @@ function BattleScreen() {
           onCount={tally}
           onDone={finish}
         />
-        {phase !== "deploy" && <OrbitControls enablePan={false} target={[0, 0, 0]} minDistance={4} maxDistance={14} maxPolarAngle={1.3} />}
+        {phase !== "deploy" && <OrbitControls makeDefault enablePan={false} target={[0, 0, 0]} minDistance={4} maxDistance={14} maxPolarAngle={1.3} />}
       </Canvas>
 
       {/* Who is on the field, and the ground. */}
@@ -464,6 +464,8 @@ function BattleScreen() {
               </span>
             )}
           </div>
+          {phase !== "fight" && (
+          <>
           <p className="mt-0.5 text-xs text-white/80">
             <span className="text-red-300">Them:</span> {describe(theirCount)}. <span className="text-sky-300">You:</span>{" "}
             {describe(Object.fromEntries(OURS.map((k) => [k, roster[k] ?? 0])))}.
@@ -475,6 +477,8 @@ function BattleScreen() {
           <p className="mt-0.5 text-xs text-emerald-200" data-testid="battle-ground">
             The ground: {BIOMES[field.biome]} Fought in {sky.name}.
           </p>
+          </>
+          )}
           {phase === "deploy" && (
             <p className="mt-1 text-[11px] text-white/75">
               Click (or drag) on the blue ground to place the chosen unit · right-click to take one away. Hills give height; trees give cover from arrows but slow you; wade a river only at a ford; rocks
@@ -892,6 +896,24 @@ function Shake({ amountRef }: { amountRef: React.RefObject<number> }) {
   return null;
 }
 
+// The view follows the fight: the middle of everyone still fighting, drifting
+// there slowly (you can still turn and zoom as you like).
+function Follow({ focusRef }: { focusRef: React.RefObject<{ x: number; z: number } | null> }) {
+  const controls = useThree((st) => st.controls) as unknown as { target: Vector3 } | null;
+  useFrame(({ camera }, delta) => {
+    const f = focusRef.current;
+    if (!controls?.target || !f) return;
+    const k = 1 - Math.exp(-Math.min(delta, 0.1) * 1.2);
+    const dx = (f.x - controls.target.x) * k;
+    const dz = (f.z - controls.target.z) * k;
+    controls.target.x += dx;
+    controls.target.z += dz;
+    camera.position.x += dx;
+    camera.position.z += dz;
+  }, -1.5);
+  return null;
+}
+
 // Dust kicked up: by riders and anyone charging, where someone falls, and in
 // a burst for a big moment. Each puff swells, rises a little and is gone.
 type Puff = { x: number; y: number; z: number; born: number; life: number; size: number; dx: number; dz: number };
@@ -1241,6 +1263,7 @@ function Army({
   const puffs = useRef<Puff[]>([]);
   const stuck = useRef<Stuck[]>([]);
   const shake = useRef(0);
+  const focus = useRef<{ x: number; z: number } | null>(null);
   const lastDust = useRef(new Map<number, number>());
   const inFlight = useRef(new Map<object, Stuck | null>());
   const heard = useRef({ t: 0, events: 0, clash: 0, arrow: 0, fall: 0 });
@@ -1320,6 +1343,13 @@ function Army({
         playSfx("hurt");
       }
       h.t = s.t;
+      // Where the fight is: the middle of everyone still fighting (kept on the field).
+      const busy = s.fighters.filter((f) => stillFighting(f));
+      if (busy.length) {
+        const cx = busy.reduce((n, f) => n + f.x, 0) / busy.length;
+        const cz = busy.reduce((n, f) => n + f.z, 0) / busy.length;
+        focus.current = { x: Math.max(-2.2, Math.min(2.2, cx)), z: Math.max(-2.4, Math.min(1.6, cz)) };
+      }
     }
     // Who to draw: the fight's figures, or (deploying) where they were put.
     const list = fighting
@@ -1573,13 +1603,12 @@ function Army({
       <Marks marks={runMarks} max={88} color="#f5f5f4" inner={0.15} outer={0.19} opacity={0.75} />
       <Bars bars={bars} max={88} />
       <Shake amountRef={shake} />
+      {phase !== "deploy" && <Follow focusRef={focus} />}
       <Dust puffsRef={puffs} sim={sim} color={dustColor} />
       <StuckArrows stuckRef={stuck} />
       <Banner refFn={(g) => void (ourBanner.current = g)} color="#7c3aed" />
       <Banner refFn={(g) => void (theirBanner.current = g)} color={roman ? "#b91c1c" : theirTunic} gold={roman} />
-      {/* Each side's camp, behind its lines. */}
-      <Banner position={[-HALF_W + 0.4, ground(-HALF_W + 0.4, US_ZONE[1] + 0.35), US_ZONE[1] + 0.35]} color="#38bdf8" />
-      <Banner position={[HALF_W - 0.4, ground(HALF_W - 0.4, US_ZONE[1] + 0.35), US_ZONE[1] + 0.35]} color="#38bdf8" />
+      {/* Their camp, behind their lines. */}
       <Banner position={[-HALF_W + 0.4, ground(-HALF_W + 0.4, THEM_ZONE[0] - 0.35), THEM_ZONE[0] - 0.35]} color={roman ? "#b91c1c" : theirTunic} gold={roman} />
       <Banner position={[HALF_W - 0.4, ground(HALF_W - 0.4, THEM_ZONE[0] - 0.35), THEM_ZONE[0] - 0.35]} color={roman ? "#b91c1c" : theirTunic} gold={roman} />
       <instancedMesh ref={sparks} args={[undefined, undefined, MAX_SPARKS]} frustumCulled={false} raycast={() => null}>
