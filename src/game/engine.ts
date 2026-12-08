@@ -286,6 +286,7 @@ export type Action =
   | { type: "declareWar"; kingdom: KingdomId }
   | { type: "askKing" }
   | { type: "buySiege" }
+  | { type: "generalFeast" }
   // A commanded battle: where the player put the army (the fight is played
   // out from that), or leave it to the warriors after all.
   | { type: "commandBattle"; placements: Placed[]; orders?: Order[] }
@@ -714,6 +715,13 @@ export function siegeError(state: GameState): string | null {
   if (!state.general) return "Not now";
   if (state.general.siege >= GENERAL.siege.most) return `We have ${GENERAL.siege.most} already`;
   if (!canAfford(state, GENERAL.siege.cost)) return "Not enough to pay for it";
+  return null;
+}
+export function feastError(state: GameState): string | null {
+  const g = state.general;
+  if (!g) return "Not now";
+  if (g.feastAt !== undefined && state.tick < g.feastAt + GENERAL.feast.every) return "The last feast was too recent";
+  if (!canAfford(state, GENERAL.feast.cost)) return "Not enough to pay for it";
   return null;
 }
 // How much stronger siege engines make a conquest.
@@ -8056,6 +8064,18 @@ function step(state: GameState, action: Action): GameState {
         general: { ...g, siege: g.siege + 1 },
         resources: spend(state.resources, GENERAL.siege.cost),
         log: [`A siege engine is built: ${g.siege + 1} ready for the next conquest.`, ...state.log].slice(0, 30),
+      });
+    }
+
+    case "generalFeast": {
+      const g = state.general;
+      if (!g || feastError(state)) return state;
+      return withMeters({
+        ...state,
+        general: { ...g, feastAt: state.tick },
+        resources: spend(state.resources, GENERAL.feast.cost),
+        modifiers: { ...state.modifiers, happiness: state.modifiers.happiness + GENERAL.feast.happiness },
+        log: ["Tables in the square, music and roast meat: the town feasts on the war chest.", ...state.log].slice(0, 30),
       });
     }
 
