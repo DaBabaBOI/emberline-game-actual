@@ -3586,7 +3586,12 @@ export function warnings(state: GameState): Warning[] {
     out.push({
       id: `hostile-${id}`,
       icon: "crown",
-      text: `${capital(kingdomName(state, id))} is hostile: its armies will attack. Send them gifts, or build up our defense.`,
+      text:
+        state.mode === "free" && id === FREE.crown
+          ? `${capital(kingdomName(state, id))} wants us back: its armies will land. Beat ${FREE.beat} of them and it will give up.`
+          : state.general?.war.includes(id)
+            ? `We are at war with ${kingdomName(state, id)}: its armies will come. Keep soldiers home, and warships to meet them at sea.`
+            : `${capital(kingdomName(state, id))} is hostile: its armies will attack. Send them gifts, or build up our defense.`,
       severe: false,
     });
   }
