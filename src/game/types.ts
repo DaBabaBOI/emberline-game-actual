@@ -332,12 +332,35 @@ export interface GameState {
   version: number;
   phase: "playing" | "gameover";
   // Why the game ended: everyone starved, or everyone got so sad they left.
-  lostTo: "famine" | "unrest" | "conquest" | "collapse" | "behind" | "plague" | "time" | null;
+  lostTo: "famine" | "unrest" | "conquest" | "collapse" | "behind" | "plague" | "time" | "dismissed" | null;
   seed: number;
   culture: CultureId;
   difficulty: DifficultyId;
   // "Build to Last": start in the Industrial era with three big problems to solve.
-  mode?: "last";
+  // "General": a military campaign for a king (money, an army, wars to win).
+  // "Free": independence, right after the Middle Ages, in a well-run city.
+  mode?: "last" | "general" | "free";
+  // General mode: the king we serve, how pleased he is (0-100: at 0 we are
+  // dismissed), which of his orders we are on, whom we are at war with, when
+  // he last paid us and we last asked him for gold, the battles we have won
+  // and lost for him, siege engines bought, and when we last fought.
+  general?: {
+    king: string;
+    favour: number;
+    order: number;
+    war: KingdomId[];
+    paidAt: number;
+    askedAt: number;
+    won: number;
+    lost: number;
+    raidsWon: number;
+    defended: number;
+    siege: number;
+    foughtAt: number;
+  };
+  // Independence: the old Crown's armies beaten, whether it has recognised
+  // us, and when the city declared independence.
+  free?: { beaten: number; recognised: boolean; held: number };
   // Build to Last: ticks in a row with all three problems solved.
   lastHeld?: number;
   // Build to Last: the town's carbon (ppm), clean power share and people over

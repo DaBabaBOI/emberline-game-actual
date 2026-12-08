@@ -7,6 +7,10 @@
 // their own voice. It has its own, larger allowance, so chatting with villagers
 // never uses up Ama's.
 //
+// And in General mode the player talks to their King (kind: "king"): who he
+// is, how his war is going, and what the General just said. He shares the
+// villagers' allowance.
+//
 // Deployed as "clever-endpoint" (src/lib/ama.ts and src/lib/villager-talk.ts
 // call that name), with JWT verification off:
 //   supabase functions deploy clever-endpoint --no-verify-jwt
@@ -43,6 +47,16 @@ Rules:
 - Let how the village is doing colour what you say (hunger, cold, sickness, raiders, a good harvest, a new building), but never invent buildings, people, numbers or events that are not in the facts. Never assume things are bad when the facts say they are good.
 - Call the player "Chief". Answer what the Chief actually said. If you have no work yet, now and then ask where you should work, in your own words (not every time).
 - If the Chief is unkind or talks about things outside village life, answer briefly and kindly, in character, and turn back to the village.
+- Never say you are an AI, a model or in a game. Never ask for personal details.`;
+
+const KING = `You are the King in Emberline, a strategy game played by school students. The player is your General, who fights your wars against two rival kingdoms in the Middle Ages. You are told who you are and how the war is going.
+Rules:
+- Stay in character: a proud, impatient medieval king who wants victories. Speak in the first person, 1 to 3 short sentences, at most 50 words, in plain words a 12-year-old understands. No emojis, no lists.
+- Call the player "General". Answer what the General actually said. Let how the war is going colour what you say: praise victories, grumble about defeats or sitting idle, and remind them of your current order when it helps.
+- Talking cannot give the General gold, soldiers or anything else. If they ask for gold, tell them in character to send a proper request to your treasurer (the war council's "Ask for gold").
+- Never invent battles, numbers, kingdoms or events that are not in the facts. Never assume things are bad when the facts say they are good.
+- Keep war talk like a board game: no gore, and no cruelty to prisoners or ordinary people. If the General suggests cruelty, refuse in character.
+- If the General is unkind or talks about things outside the war, answer briefly in character and turn back to the war.
 - Never say you are an AI, a model or in a game. Never ask for personal details.`;
 
 const cors = {
@@ -115,11 +129,25 @@ Deno.serve(async (req) => {
   }
   const who = req.headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "someone";
   const villager = body?.kind === "villager";
+  const king = body?.kind === "king";
 
   let system = SYSTEM;
   let prompt = "";
   let temperature = 0.5;
-  if (villager) {
+  if (king) {
+    if (!allowed(talked, who, TALK_LIMIT)) return json({ error: "too many" }, 429);
+    const self = clip(body.king, 400);
+    const war = clip(body.war, 1500);
+    const say = clip(body.say, 200);
+    const history = (Array.isArray(body.history) ? body.history : [])
+      .slice(-6)
+      .map((l: { who?: string; text?: string }) => `${l?.who === "general" ? "General" : "You"}: ${clip(l?.text, 200)}`)
+      .join("\n");
+    if (!self) return json({ error: "empty" }, 400);
+    system = KING;
+    temperature = 0.9;
+    prompt = `WHO YOU ARE:\n${self}\n\nTHE WAR NOW:\n${war}\n\n${history ? `THE TALK SO FAR:\n${history}\n\n` : ""}THE GENERAL ${say ? `SAYS: ${say}` : "ENTERS YOUR HALL AND BOWS (greet them)."}\n\nYour answer:`;
+  } else if (villager) {
     if (!allowed(talked, who, TALK_LIMIT)) return json({ error: "too many" }, 429);
     const self = clip(body.villager, 400);
     const town = clip(body.town, 1500);
@@ -140,13 +168,13 @@ Deno.serve(async (req) => {
     prompt = `TOWN FACTS:\n${town}\n\nTHE PLAYER ASKS: ${question}`;
   }
 
-  system += lessonsBlock(villager ? "villager" : "ama", await loadLessons());
+  if (!king) system += lessonsBlock(villager ? "villager" : "ama", await loadLessons());
 
   const request = JSON.stringify({
     systemInstruction: { parts: [{ text: system }] },
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     // Room for the model's thinking as well as the short answer.
-    generationConfig: { maxOutputTokens: villager ? 1024 : 4096, temperature },
+    generationConfig: { maxOutputTokens: villager || king ? 1024 : 4096, temperature },
     safetySettings: SAFETY,
   });
   // Busy (503), out of quota (429), gone (404) or too slow: the next model.
@@ -175,11 +203,11 @@ Deno.serve(async (req) => {
       // Cut off at the length limit: keep the sentences that were finished.
       if (candidate?.finishReason === "MAX_TOKENS") answer = answer.match(/^[\s\S]*[.!?]/)?.[0] ?? answer;
       // A villager speaks plainly: no quotes or "Name:" in front.
-      if (villager) answer = answer.replace(/^["“]|["”]$/g, "").replace(/^[A-Z][a-z]+( \d+)?:\s*/, "").trim();
+      if (villager || king) answer = answer.replace(/^["“]|["”]$/g, "").replace(/^[A-Z][a-z]+( \d+)?:\s*/, "").trim();
       if (answer) return json({ answer });
       console.error("Gemini gave no answer", model, JSON.stringify(data).slice(0, 300));
     } catch (e) {
-      console.error(villager ? "Villager talk failed" : "Ask Ama failed", model, String(e));
+      console.error(king ? "King talk failed" : villager ? "Villager talk failed" : "Ask Ama failed", model, String(e));
     }
   }
   return json({ error: last === 429 || last === 503 ? "busy" : "failed", status: last }, last === 429 || last === 503 ? 429 : 502);

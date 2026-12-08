@@ -94,7 +94,8 @@ export function trusted(state: GameState) {
 
 export function scoreFor(state: GameState): ScoreRow | null {
   const d = state.debrief;
-  if (!d) return null;
+  // The war modes are their own games: they don't go on the board.
+  if (!d || state.mode === "general" || state.mode === "free") return null;
   return {
     nation: (state.nation ?? "The Emberfolk").slice(0, 40),
     ending: d.kind === "loss" ? "lost" : d.tier,

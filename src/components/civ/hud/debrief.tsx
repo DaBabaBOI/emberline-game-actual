@@ -1,6 +1,7 @@
 "use client";
 
 import { AskAmaButton } from "./ask-ama";
+import { FreeGoalsLine, GeneralCard } from "./general";
 import { useShot } from "./letterbox";
 
 import { HOME } from "@/lib/home";
@@ -68,7 +69,13 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
       : d.kind === "final"
         ? state.mode === "last"
           ? "A civilisation that lasts"
-          : "Your story is complete"
+          : state.mode === "general"
+            ? "The war is won"
+            : state.mode === "free"
+              ? "A free nation"
+              : "Your story is complete"
+        : state.lostTo === "dismissed"
+          ? "Dismissed"
         : state.lostTo === "time"
           ? "Out of time"
         : state.lostTo === "unrest"
@@ -83,6 +90,12 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
   const sub =
     d.kind === "era"
       ? `${ERA_ENDS[d.era] ?? `${who} are ready for what comes next.`} Here is how you got here.`.replace("{who}", who)
+      : d.kind === "final" && state.mode === "general"
+        ? `${who} won King ${state.general?.king ?? ""}'s war in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won, ${state.general?.lost ?? 0} lost, and both kingdoms taken. You are his Lord Marshal now.`
+      : d.kind === "final" && state.mode === "free"
+        ? `${who} beat the Crown's armies, made a friend abroad and grew into a free, happy people of ${Math.floor(state.population)} by ${formatYear(d.year)}.`
+      : state.lostTo === "dismissed"
+        ? `King ${state.general?.king ?? ""} ran out of patience with you in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won and ${state.general?.lost ?? 0} lost. Another general will finish his war.`
       : d.kind === "final" && state.mode === "last"
         ? `${who} cleared the air, run on clean power, and give ${Math.floor(state.population)} people a home and food, with the forest still standing, in ${formatYear(d.year)}.`
       : d.kind === "final"
@@ -108,6 +121,8 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
               d.kind === "loss"
                 ? state.lostTo === "unrest"
                   ? "sad"
+                  : state.lostTo === "dismissed"
+                    ? "crown"
                   : state.lostTo === "conquest"
                     ? "shield"
                     : state.lostTo === "behind"
@@ -278,6 +293,8 @@ export function GoalLine() {
   const { state } = useGame();
   const [full, setFull] = useState(false);
   if (state.mode === "last") return <ProblemsLine />;
+  if (state.mode === "free") return <FreeGoalsLine />;
+  if (state.mode === "general") return <GeneralCard />;
   const goal = currentGoal(state);
   if (!goal) return null;
   const steps = goalSteps(state);
