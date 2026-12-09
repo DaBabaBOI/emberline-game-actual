@@ -359,8 +359,6 @@ export interface GameState {
     defended: number;
     siege: number;
     foughtAt: number;
-    // When we last paid for a feast for the town.
-    feastAt?: number;
   };
   // Independence: the old Crown's armies beaten, whether it has recognised
   // us, and when the city declared independence.

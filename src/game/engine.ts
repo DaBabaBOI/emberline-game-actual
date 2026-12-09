@@ -286,7 +286,6 @@ export type Action =
   | { type: "declareWar"; kingdom: KingdomId }
   | { type: "askKing" }
   | { type: "buySiege" }
-  | { type: "generalFeast" }
   // A commanded battle: where the player put the army (the fight is played
   // out from that), or leave it to the warriors after all.
   | { type: "commandBattle"; placements: Placed[]; orders?: Order[] }
@@ -715,13 +714,6 @@ export function siegeError(state: GameState): string | null {
   if (!state.general) return "Not now";
   if (state.general.siege >= GENERAL.siege.most) return `We have ${GENERAL.siege.most} already`;
   if (!canAfford(state, GENERAL.siege.cost)) return "Not enough to pay for it";
-  return null;
-}
-export function feastError(state: GameState): string | null {
-  const g = state.general;
-  if (!g) return "Not now";
-  if (g.feastAt !== undefined && state.tick < g.feastAt + GENERAL.feast.every) return "The last feast was too recent";
-  if (!canAfford(state, GENERAL.feast.cost)) return "Not enough to pay for it";
   return null;
 }
 // How much stronger siege engines make a conquest.
@@ -1370,6 +1362,8 @@ export function canAfford(state: GameState, cost: Partial<Resources>) {
 
 export function isUnlocked(state: GameState, def: BuildingDef) {
   if (tutorialLocked(state, def.id)) return false;
+  // General mode: the General builds for the war, not the town.
+  if (state.mode === "general") return GENERAL.builds.includes(def.id) && def.era <= state.era;
   if (def.landmark) return state.era >= 3 || state.landmark?.kind === def.id;
   return def.era <= state.era && (!def.requires || state.researched.includes(def.requires));
 }
@@ -5243,8 +5237,11 @@ function noteLostHomes(before: GameState, after: GameState): GameState {
 }
 
 function tickOnce(state: GameState): GameState {
+  // General mode is the war and nothing else: the king's stewards feed and
+  // house the town, so it never starves, sickens, riots or wears out the land.
+  const general = state.mode === "general";
   const prod = production(state);
-  const cons = consumption(state);
+  const cons = general ? 0 : consumption(state);
 
   const rot = Math.min(foodSpoiling(state), Math.max(0, state.resources.food + prod.food - cons));
   state = addTally(state, "rotted", rot);
@@ -5252,7 +5249,7 @@ function tickOnce(state: GameState): GameState {
   state = addTally(state, "stone", Math.max(0, prod.stone));
   if (hasLitFire(state)) state = addTally(state, "fireLit", TICK_SECONDS);
   const resources: Resources = {
-    food: Math.max(0, state.resources.food + prod.food - cons - foodSpoiling(state)),
+    food: Math.max(0, state.resources.food + prod.food - cons - (general ? 0 : foodSpoiling(state))),
     wood: Math.max(0, state.resources.wood + prod.wood),
     stone: state.resources.stone + prod.stone,
     knowledge: state.resources.knowledge + prod.knowledge,
@@ -5266,7 +5263,9 @@ function tickOnce(state: GameState): GameState {
   const growth = state.culture === "farmers" ? 0.015 : 0.01;
 
   let starved = 0;
-  if (resources.food <= 0) {
+  if (general) {
+    famineTicks = 0;
+  } else if (resources.food <= 0) {
     const before = population;
     population = Math.max(1, population - FAMINE.deathsPerTick);
     starved = before - population;
@@ -5293,18 +5292,18 @@ function tickOnce(state: GameState): GameState {
   // Unrest only builds up once the tutorial is over, so new players get a fair start.
   const inTutorial = state.tutorialStep < TUTORIAL.length;
   const unrestTicks =
-    state.meters.happiness < UNREST_LEVEL && !inTutorial && !isCalm(state)
+    state.meters.happiness < UNREST_LEVEL && !inTutorial && !isCalm(state) && !general
       ? state.unrestTicks + 1
       : Math.max(0, state.unrestTicks - 2);
 
   // The land can give out too, but never while a new player is still learning.
   const collapseTicks =
-    state.meters.sustainability < COLLAPSE.level && !inTutorial && !isCalm(state)
+    state.meters.sustainability < COLLAPSE.level && !inTutorial && !isCalm(state) && !general
       ? (state.collapseTicks ?? 0) + 1
       : Math.max(0, (state.collapseTicks ?? 0) - 2);
 
   const strainTicks =
-    state.meters.sustainability < LAND.strainLevel
+    state.meters.sustainability < LAND.strainLevel && !general
       ? state.strainTicks + 1
       : Math.max(0, state.strainTicks - 2);
 
@@ -5352,18 +5351,20 @@ function tickOnce(state: GameState): GameState {
   const justOut = state.tiles.filter((t) => t.building === "campfire" && state.fires?.[t.id] === 1);
   if (burnedOut && justOut.every((t) => isLit(next, t))) next = { ...next, log: next.log.slice(1) };
   if (next.tick % 3 === 0) next = growForests(next);
-  next = wearBuildings(next);
-  next = cutHills(next);
-  next = sparks(next);
+  if (!general) {
+    next = wearBuildings(next);
+    next = cutHills(next);
+    next = sparks(next);
+  }
   // No raids or events while a new player is still learning.
   // Build to Last keeps to its three problems: no disasters, rebellions or kingdoms.
   const last = next.mode === "last";
-  if (!inTutorial) next = last ? next : updateTipping(updateClimate(updateRebellion(updatePlague(updateDisasters(updateDrought(updateLegion(updateRaids(updatePows(updateStrike(next))))))))));
+  if (!inTutorial) next = last ? next : general ? updateRaids(updatePows(next)) : updateTipping(updateClimate(updateRebellion(updatePlague(updateDisasters(updateDrought(updateLegion(updateRaids(updatePows(updateStrike(next))))))))));
   next = updateLast(next);
   next = updateFree(updateGeneral(next));
   next = updateHunters(next);
   next = updateCarbon(next);
-  next = updateFatigue(next);
+  if (!general) next = updateFatigue(next);
   if ((next.tradePrice ?? 1) > 1) next = { ...next, tradePrice: Math.max(1, (next.tradePrice ?? 1) - TRADE.ease) };
   if ((next.sellPrice ?? 1) < 1) next = { ...next, sellPrice: Math.min(1, (next.sellPrice ?? 1) + TRADE.ease) };
   next = reachTypeOne(next);
@@ -5372,8 +5373,8 @@ function tickOnce(state: GameState): GameState {
   next = returnScouts(next);
   next = returnCanoes(next);
   next = last ? next : returnShips(updateKingdoms(next));
-  next = updateEconomy(next);
-  next = updateCouncil(next);
+  if (!general) next = updateEconomy(next);
+  if (!general) next = updateCouncil(next);
   next = closeHostilePorts(next);
   next = finishStage(next);
   // The final battle ends the story (won or lost): nothing else happens today.
@@ -5402,14 +5403,14 @@ function tickOnce(state: GameState): GameState {
     return { ...lost, debrief: makeDebrief(lost, "loss") };
   }
 
-  if (!inTutorial && !last && next.tick >= next.nextEventTick && quietEnough(next)) {
+  if (!inTutorial && !last && !general && next.tick >= next.nextEventTick && quietEnough(next)) {
     const rand = mulberry32(next.seed + next.tick);
     const event = pickEvent(rand(), next);
     next = { ...next, event, lastEvent: event.id, lastBigTick: next.tick, nextEventTick: next.tick + Math.round((EVENT_GAP.base + Math.floor(rand() * EVENT_GAP.spread)) * gapFactor(next)) };
   }
 
-  if (!inTutorial && !last) next = smallMoment(next);
-  if (!last) next = festival(next);
+  if (!inTutorial && !last && !general) next = smallMoment(next);
+  if (!last && !general) next = festival(next);
 
   const beforeDisease = next.population;
   // Crowded towns without latrines, and people drinking dirty water in the
@@ -5417,12 +5418,12 @@ function tickOnce(state: GameState): GameState {
   const dirt = 1 + TOWN.dirty * (1 - sanitation(next)) + thirstShare(next) + SMOG.sickness * smogIndex(next);
   // People sleeping out in the cold fall sick. The player's doing, so it
   // doesn't wait for a quiet moment (only for the calm start).
-  const homeless = homelessCount(next);
+  const homeless = general ? 0 : homelessCount(next);
   if (homeless > 0 && !inPlague(next) && !isCalm(next) && !(next.sick ?? 0)) {
     const sickened = maybeOutbreak(next, homeless * HOMELESS.outbreak, mulberry32(next.seed + next.tick * 37)(), "People sleeping out in the cold fell sick.");
     if (sickened !== next) next = { ...sickened, lastBigTick: next.tick };
   }
-  if (!inPlague(next)) {
+  if (!inPlague(next) && !general) {
     const before = next;
     next = stepDisease(next, housingCapacity(next), mulberry32(next.seed + next.tick * 31), dirt, bathsRecover(next));
     next = maybeHealedScene(before, next);
@@ -8064,18 +8065,6 @@ function step(state: GameState, action: Action): GameState {
         general: { ...g, siege: g.siege + 1 },
         resources: spend(state.resources, GENERAL.siege.cost),
         log: [`A siege engine is built: ${g.siege + 1} ready for the next conquest.`, ...state.log].slice(0, 30),
-      });
-    }
-
-    case "generalFeast": {
-      const g = state.general;
-      if (!g || feastError(state)) return state;
-      return withMeters({
-        ...state,
-        general: { ...g, feastAt: state.tick },
-        resources: spend(state.resources, GENERAL.feast.cost),
-        modifiers: { ...state.modifiers, happiness: state.modifiers.happiness + GENERAL.feast.happiness },
-        log: ["Tables in the square, music and roast meat: the town feasts on the war chest.", ...state.log].slice(0, 30),
       });
     }
 

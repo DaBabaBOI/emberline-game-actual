@@ -25,7 +25,6 @@ import {
   moodOf,
   raidOdds,
   raidParty,
-  feastError,
   siegeError,
   trainError,
   warriorCap,
@@ -93,7 +92,7 @@ export function ModeIntro() {
         {g ? (
           <>
             <p className="mt-1 text-sm">
-              King {g.king} has made you his General. You have a fortress town, a war chest and {state.soldiers} soldiers. He wants the two kingdoms across the sea, and he wants them soon.
+              King {g.king} has made you his General. His stewards feed and run the town: your work is the war. You have a war chest and {state.soldiers} soldiers, and he wants the two kingdoms across the sea, soon.
             </p>
             <ol className="font-pixel mt-3 flex flex-col gap-1 text-sm">
               <li>
@@ -309,14 +308,6 @@ export function WarCouncilPanel() {
             error={siegeError(state)}
             onClick={() => dispatch({ type: "buySiege" })}
             testId="buy-siege"
-          />
-          <Buy
-            label="Feast for the town"
-            detail={`+${GENERAL.feast.happiness} happiness for a while (once every few minutes)`}
-            cost={GENERAL.feast.cost}
-            error={feastError(state)}
-            onClick={() => dispatch({ type: "generalFeast" })}
-            testId="buy-feast"
           />
           {(["food", "wood", "stone"] as const).map((r) => (
             <Buy key={r} label={`Buy ${tradeOffer(state, r)} ${r}`} detail="From the traders (the price rises as you buy)" cost={{ currency: TRADE.lot }} error={tradeError} onClick={() => dispatch({ type: "trade", get: r })} testId={`buy-${r}`} />
