@@ -4534,7 +4534,7 @@ export function warshipError(state: GameState) {
 
 // What training each kind of fighter costs, and why it can't be trained now.
 export type TrainKind = "warrior" | "archer" | "rider";
-export function trainCost(kind: TrainKind, state?: GameState) {
+export function trainCost(kind: TrainKind, state?: GameState): Partial<Resources> {
   const cost = kind === "archer" ? ARCHER.cost : kind === "rider" ? RIDER.cost : TRAIN_COST;
   return state ? warCost(state, cost) : cost;
 }
