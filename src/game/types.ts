@@ -359,6 +359,11 @@ export interface GameState {
     defended: number;
     siege: number;
     foughtAt: number;
+    // How well drilled the army is (0-100), when it was last drilled, and
+    // what the armoury has made (older saves have none).
+    drill?: number;
+    drilledAt?: number;
+    arms?: string[];
   };
   // Independence: the old Crown's armies beaten, whether it has recognised
   // us, and when the city declared independence.

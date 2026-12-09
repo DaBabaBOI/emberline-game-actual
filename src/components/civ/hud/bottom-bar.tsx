@@ -846,7 +846,7 @@ function ArmyMenu({ at, onClose }: { at: { left: number; bottom: number }; onClo
                   </span>
                   <span className="block text-[10px] text-white/60">{locked ? err : k.note}</span>
                 </span>
-                {!locked && <Cost cost={trainCost(k.kind)} bad={!canAfford(state, trainCost(k.kind))} />}
+                {!locked && <Cost cost={trainCost(k.kind, state)} bad={!canAfford(state, trainCost(k.kind, state))} />}
               </button>
             );
           })}

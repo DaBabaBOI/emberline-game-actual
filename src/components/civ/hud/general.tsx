@@ -5,8 +5,19 @@
 // King. Independence: the three goals of a free people.
 
 import { useEffect, useRef, useState } from "react";
-import { ARCHER, FREE, GENERAL, MERCS, RIDER, TRAIN_COST, TRADE, formatYear } from "@/game/content";
+import { FREE, GENERAL, MERCS, TRADE, formatYear } from "@/game/content";
 import {
+  armsError,
+  siegeCost,
+  trainCost,
+  warCost,
+  drillCost,
+  drillError,
+  drillName,
+  drillRank,
+  generalNerve,
+  generalStrength,
+  upkeepOf,
   askKingError,
   coinName,
   conquestError,
@@ -96,7 +107,7 @@ export function ModeIntro() {
             </p>
             <ol className="font-pixel mt-3 flex flex-col gap-1 text-sm">
               <li>
-                <span className="font-bold text-amber-700">1.</span> Spend his {coinName(state)} in the <b>War council</b>: soldiers, mercenaries, warships, siege engines.
+                <span className="font-bold text-amber-700">1.</span> Spend his {coinName(state)} in the <b>War council</b>: train soldiers and drill them, arm them at the smithy, build warships and siege engines. Soldiers want wages each payday.
               </li>
               <li>
                 <span className="font-bold text-amber-700">2.</span> Follow his orders, one at a time. Each pays a reward.
@@ -283,15 +294,73 @@ export function WarCouncilPanel() {
 
         {/* The army we have. */}
         <p className="mb-2 text-[11px] text-stone-700" data-testid="war-army">
-          Our army: {state.soldiers} of {warriorCap(state)} soldiers ({archersOf(state)} archers, {ridersOf(state)} riders)
+          Our army: {state.soldiers} of {warriorCap(state)} soldiers, {drillName(state).toLowerCase()} ({archersOf(state)} archers, {ridersOf(state)} riders)
           {mercsOf(state) ? `, ${mercsOf(state)} mercenaries` : ""}, {warshipsOf(state)} warships, {g.siege} siege engines. More War Camps and castles make room for more.
         </p>
 
+        {/* Training: drill makes veterans; the armoury arms them all. */}
+        <h4 className="font-pixel mb-1 font-semibold">Training</h4>
+        <div className="mb-3 border-2 border-[#140e0a] bg-white/60 p-2" data-testid="war-training">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-pixel font-semibold" data-testid="war-drill-rank">
+              {drillName(state)}
+            </span>
+            <span className="text-[11px] text-stone-600">
+              +{Math.round((generalStrength(state) - 1) * 100)}% strength · {Math.round((1 - generalNerve(state)) * 100)}% steadier
+            </span>
+          </div>
+          <div className="mt-1 flex gap-0.5" title={`Drill ${Math.round(g.drill ?? 0)} of 100`}>
+            {GENERAL.drill.ranks.map((r, i) => (
+              <div key={r} className="relative h-2 flex-1 border border-[#140e0a] bg-stone-300">
+                <div
+                  className={cn("absolute inset-y-0 left-0", i < drillRank(state) ? "bg-emerald-600" : "bg-amber-400")}
+                  style={{ width: `${Math.max(0, Math.min(100, (((g.drill ?? 0) - i * GENERAL.drill.per) / GENERAL.drill.per) * 100))}%` }}
+                />
+              </div>
+            ))}
+          </div>
+          <p className="mt-1 text-[10px] text-stone-500">Drills and won battles make veterans. New recruits are raw and lower it a little. Wages: {upkeepOf(state)} {coins} each payday; unpaid, some desert.</p>
+          <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
+            <Buy label="Drill the army" detail={`+${GENERAL.drill.gain} drill for everyone`} cost={drillCost(state)} error={drillError(state)} onClick={() => dispatch({ type: "drillArmy" })} testId="drill-army" />
+          </div>
+          <h5 className="font-pixel mt-2 mb-1 text-xs font-semibold">Armoury</h5>
+          <div className="grid gap-1.5 sm:grid-cols-2">
+            {GENERAL.armoury.map((a) =>
+              g.arms?.includes(a.id) ? (
+                <div key={a.id} className="flex items-center justify-between border-2 border-emerald-700 bg-emerald-50 px-2 py-1 text-xs" data-testid={`arms-${a.id}`}>
+                  <span className="font-semibold">{a.name}</span>
+                  <span className="text-[10px] text-emerald-800">made</span>
+                </div>
+              ) : (
+                <Buy
+                  key={a.id}
+                  label={a.name}
+                  detail={`${a.detail}: ${[a.strength ? `+${Math.round(a.strength * 100)}% strength` : "", a.nerve ? `${Math.round(a.nerve * 100)}% steadier` : ""].filter(Boolean).join(", ")}`}
+                  cost={warCost(state, a.cost)}
+                  error={armsError(state, a.id)}
+                  onClick={() => dispatch({ type: "buyArms", id: a.id })}
+                  testId={`arms-${a.id}`}
+                />
+              ),
+            )}
+          </div>
+        </div>
+
         <h4 className="font-pixel mb-1 font-semibold">Buy</h4>
         <div className="mb-3 grid gap-1.5 sm:grid-cols-2">
-          <Buy label="Train a soldier" detail="A spearman, trained at a War Camp" cost={TRAIN_COST} error={trainError(state, "warrior")} onClick={() => dispatch({ type: "train", kind: "warrior" })} testId="buy-warrior" />
-          <Buy label="Train an archer" detail="Strong behind walls" cost={ARCHER.cost} error={trainError(state, "archer")} onClick={() => dispatch({ type: "train", kind: "archer" })} testId="buy-archer" />
-          <Buy label="Train a rider" detail="Fast, and hits hard in a charge" cost={RIDER.cost} error={trainError(state, "rider")} onClick={() => dispatch({ type: "train", kind: "rider" })} testId="buy-rider" />
+          <Buy label="Train a soldier" detail="A spearman, trained at a War Camp" cost={trainCost("warrior", state)} error={trainError(state, "warrior")} onClick={() => dispatch({ type: "train", kind: "warrior" })} testId="buy-warrior" />
+          <Buy
+            label="Train 5 soldiers"
+            detail="Five spearmen at once"
+            cost={{ currency: (trainCost("warrior", state).currency ?? 0) * 5 }}
+            error={trainError(state, "warrior") ?? (warriorCap(state) - state.soldiers < 5 ? "No room for five more" : state.resources.currency < (trainCost("warrior", state).currency ?? 0) * 5 ? "Not enough to pay for it" : null)}
+            onClick={() => {
+              for (let i = 0; i < 5; i++) dispatch({ type: "train", kind: "warrior" });
+            }}
+            testId="buy-warrior-5"
+          />
+          <Buy label="Train an archer" detail="Strong behind walls" cost={trainCost("archer", state)} error={trainError(state, "archer")} onClick={() => dispatch({ type: "train", kind: "archer" })} testId="buy-archer" />
+          <Buy label="Train a rider" detail="Fast, and hits hard in a charge" cost={trainCost("rider", state)} error={trainError(state, "rider")} onClick={() => dispatch({ type: "train", kind: "rider" })} testId="buy-rider" />
           <Buy
             label={`Hire ${MERCS.band} mercenaries`}
             detail={`They fight for a few minutes, then go. They need no War Camp.`}
@@ -304,7 +373,7 @@ export function WarCouncilPanel() {
           <Buy
             label="Build a siege engine"
             detail={`+${Math.round(GENERAL.siege.boost * 100)}% at their walls in the next conquest (used up)`}
-            cost={GENERAL.siege.cost}
+            cost={siegeCost(state)}
             error={siegeError(state)}
             onClick={() => dispatch({ type: "buySiege" })}
             testId="buy-siege"
