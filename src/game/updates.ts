@@ -7,6 +7,12 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-09",
+    items: [
+      "General mode is now only about the war, as asked in the feedback: the King's stewards feed and run the town, so there is no starving, sickness, fires, unrest or worn-out land to manage, and no town event cards. The town's meters are gone from the screen, and you can only build for the war (War Camps, watch towers, walls, castles, shipyards and smithies). The feast for the town is gone too.",
+    ],
+  },
+  {
     date: "2026-12-08",
     items: [
       "General mode: a Feast for the town in the War council. Spend some of the war chest (120 florins and 30 food) to cheer everyone up, once every few minutes, so the town stays happy while you are busy fighting.",

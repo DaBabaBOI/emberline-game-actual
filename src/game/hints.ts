@@ -209,6 +209,7 @@ export const HINTS: Hint[] = [
   },
 ];
 
+const WAR_HINTS = ["raid-train", "kingdoms", "speed", "night", "menu"];
 export const HINTS_BY_ID: Record<string, Hint> = Object.fromEntries(HINTS.map((h) => [h.id, h]));
 
 // How long a hint stays up (ticks), and the gap before the next one.
@@ -221,7 +222,9 @@ export function nextHint(state: GameState): string | null {
   if (state.hint || state.event || state.lesson || state.coach || state.raid || state.debrief || state.cutscene) return null;
   if (state.tick - (state.hintTick ?? -Infinity) < HINT.gapTicks || playedTicks(state) < HINT.firstAfter) return null;
   const seen = state.hintsSeen ?? [];
-  return HINTS.find((h) => !seen.includes(h.id) && h.when(state))?.id ?? null;
+  // General mode is only the war: no hints about the town, the land or food.
+  const fits = (h: Hint) => state.mode !== "general" || WAR_HINTS.includes(h.id);
+  return HINTS.find((h) => !seen.includes(h.id) && fits(h) && h.when(state))?.id ?? null;
 }
 
 // Something urgent is on screen (raiders, our warriors away, a disaster, the

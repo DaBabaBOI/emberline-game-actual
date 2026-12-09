@@ -18,7 +18,10 @@ export function SideMeters({ side }: { side: "left" | "right" }) {
   // Whose "why" panel is open (one at a time).
   const [open, setOpen] = useState<MeterKey | null>(null);
   // Build to Last leaves out Literacy: it has nothing to do with its problems.
-  const last = useGame().state.mode === "last";
+  const mode = useGame().state.mode;
+  const last = mode === "last";
+  // General mode is only the war: the town's meters don't matter there.
+  if (mode === "general") return null;
   return (
     <div
       className={cn(
@@ -40,7 +43,9 @@ export function SideMeters({ side }: { side: "left" | "right" }) {
 // its number; tapping one opens its "why" panel just below.
 export function MeterStrip() {
   const [open, setOpen] = useState<MeterKey | null>(null);
-  const last = useGame().state.mode === "last";
+  const mode = useGame().state.mode;
+  const last = mode === "last";
+  if (mode === "general") return null;
   return (
     <div className="pointer-events-auto relative w-full max-w-md" data-testid="meter-strip">
       <div className="pixel-panel-dark font-pixel grid grid-cols-6 gap-0.5 p-0.5">
