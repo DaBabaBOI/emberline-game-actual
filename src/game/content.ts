@@ -4503,6 +4503,35 @@ export const GENERAL = {
   // What the General may build: the war's buildings, nothing for the town
   // (its stewards keep it fed and housed).
   builds: ["warcamp", "watchfire", "walls", "castle", "shipyard", "smithy"],
+  // Drilling the army: a rank from drill (0-100), each rank a little stronger
+  // and steadier in battle. A drill costs base + perSoldier coins and can be
+  // held every `every` ticks; a won battle teaches them too, and each new
+  // recruit dilutes it.
+  drill: {
+    every: 120,
+    gain: 15,
+    cost: { base: 30, perSoldier: 3 },
+    won: 8,
+    ranks: ["Recruits", "Drilled", "Seasoned", "Veterans", "Elite"],
+    per: 20,
+    strength: 0.06,
+    nerve: 0.07,
+  },
+  // Soldiers' wages, paid each payday from the war chest. Unpaid, they lose
+  // heart (drill) and some desert.
+  // What a unit of each good costs in coin, for the war's costs (see warCost).
+  coinFor: { food: 2, wood: 2, stone: 3, knowledge: 4 },
+  upkeep: { perSoldier: 3, unpaidDrill: 20, desert: 0.12 },
+  // The armoury: lasting upgrades for the whole army, made at a Smithy.
+  // `strength`: how much stronger; `nerve`: how much steadier (less breaks).
+  armoury: [
+    { id: "blades", name: "Steel blades", detail: "Sharper, harder swords and spearheads", cost: { currency: 260, stone: 30 }, strength: 0.1 },
+    { id: "mail", name: "Mail coats", detail: "Rings of iron against cuts", cost: { currency: 300, wood: 30 }, strength: 0.1 },
+    { id: "banners", name: "Drums and banners", detail: "They hold their nerve and rally faster", cost: { currency: 200 }, nerve: 0.15 },
+    { id: "horses", name: "Bred war horses", detail: "Bigger, braver horses for riders and the chief", cost: { currency: 280, food: 60 }, strength: 0.06, nerve: 0.05 },
+    { id: "plate", name: "Plate armour", detail: "Steel plate over the mail", cost: { currency: 650, stone: 80 }, strength: 0.18, needs: "mail" },
+    { id: "crossbows", name: "Crossbows", detail: "Bolts that punch through shields", cost: { currency: 420, wood: 60 }, strength: 0.12, needs: "blades" },
+  ] as { id: string; name: string; detail: string; cost: Partial<Record<"food" | "wood" | "stone" | "currency", number>>; strength?: number; nerve?: number; needs?: string }[],
   kings: ["Aldric the Grey", "Osric the Bold", "Edmund the Stern", "Harald Longbeard", "Leofric the Proud", "Baldwin the Restless"],
   orders: [
     { id: "army", title: "Raise an army of 20", text: "\"A general without soldiers is just a man with a sword. Raise twenty fighters, and quickly.\"", reward: 120 },

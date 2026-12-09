@@ -286,6 +286,8 @@ export type Action =
   | { type: "declareWar"; kingdom: KingdomId }
   | { type: "askKing" }
   | { type: "buySiege" }
+  | { type: "drillArmy" }
+  | { type: "buyArms"; id: string }
   // A commanded battle: where the player put the army (the fight is played
   // out from that), or leave it to the warriors after all.
   | { type: "commandBattle"; placements: Placed[]; orders?: Order[] }
@@ -692,6 +694,7 @@ function generalHears(before: GameState, news: GeneralNews): GameState {
       raidsWon: g.raidsWon + (news === "raidWon" ? 1 : 0),
       defended: g.defended + (news === "defended" ? 1 : 0),
       foughtAt: state.tick,
+      drill: Math.min(100, (g.drill ?? 0) + (won ? GENERAL.drill.won : 0)),
     },
   };
 }
@@ -710,14 +713,62 @@ export function askKingError(state: GameState): string | null {
 }
 export const kingsGrant = (state: GameState) => Math.round(Math.min(GENERAL.ask.most, (state.general?.favour ?? 0) * 2.2));
 
+export const siegeCost = (state: GameState) => warCost(state, GENERAL.siege.cost);
 export function siegeError(state: GameState): string | null {
   if (!state.general) return "Not now";
   if (state.general.siege >= GENERAL.siege.most) return `We have ${GENERAL.siege.most} already`;
-  if (!canAfford(state, GENERAL.siege.cost)) return "Not enough to pay for it";
+  if (!canAfford(state, siegeCost(state))) return "Not enough to pay for it";
   return null;
 }
 // How much stronger siege engines make a conquest.
 export const siegeBoost = (state: GameState) => 1 + (state.general?.siege ?? 0) * GENERAL.siege.boost;
+
+// The army's drill: its rank (0: Recruits ... 4: Elite) and name.
+export const drillRank = (state: GameState) => Math.min(GENERAL.drill.ranks.length - 1, Math.floor((state.general?.drill ?? 0) / GENERAL.drill.per));
+export const drillName = (state: GameState) => GENERAL.drill.ranks[drillRank(state)];
+export const drillCost = (state: GameState) => ({ currency: GENERAL.drill.cost.base + GENERAL.drill.cost.perSoldier * state.soldiers });
+export function drillError(state: GameState): string | null {
+  const g = state.general;
+  if (!g) return "Not now";
+  if (!state.soldiers) return "We have no soldiers to drill";
+  if ((g.drill ?? 0) >= 100) return "They are as good as soldiers get";
+  if (state.tick < (g.drilledAt ?? -1e6) + GENERAL.drill.every) return "They are still sore from the last drill";
+  if (!canAfford(state, drillCost(state))) return "Not enough to pay for it";
+  return null;
+}
+export const armoury = (id: string) => GENERAL.armoury.find((a) => a.id === id);
+export function armsError(state: GameState, id: string): string | null {
+  const g = state.general;
+  const a = armoury(id);
+  if (!g || !a) return "Not now";
+  if (g.arms?.includes(id)) return "The army has it";
+  if (!countBuildings(state).smithy) return "Needs a Smithy";
+  if (a.needs && !g.arms?.includes(a.needs)) return `Needs ${armoury(a.needs)?.name ?? a.needs} first`;
+  if (!canAfford(state, warCost(state, a.cost))) return "Not enough to pay for it";
+  return null;
+}
+// How much stronger (1: as usual) and how much steadier (1: as usual; less:
+// harder to break) drill and the armoury make our army. General mode only.
+export function generalStrength(state: GameState) {
+  const g = state.general;
+  if (!g || state.mode !== "general") return 1;
+  const arms = (g.arms ?? []).reduce((m, id) => m + (armoury(id)?.strength ?? 0), 0);
+  return (1 + drillRank(state) * GENERAL.drill.strength) * (1 + arms);
+}
+export function generalNerve(state: GameState) {
+  const g = state.general;
+  if (!g || state.mode !== "general") return 1;
+  const arms = (g.arms ?? []).reduce((m, id) => m + (armoury(id)?.nerve ?? 0), 0);
+  return Math.max(0.45, (1 - drillRank(state) * GENERAL.drill.nerve) * (1 - arms));
+}
+// Soldiers who walk off: every kind loses its share.
+function loseSoldiers(state: GameState, gone: number): GameState {
+  const left = Math.max(0, state.soldiers - gone);
+  const f = state.soldiers ? left / state.soldiers : 0;
+  return { ...state, soldiers: left, spearmen: Math.round(spearmenOf(state) * f), archers: Math.round(archersOf(state) * f), riders: Math.round(ridersOf(state) * f) };
+}
+// What the soldiers' wages come to each payday.
+export const upkeepOf = (state: GameState) => (state.mode === "general" ? state.soldiers * GENERAL.upkeep.perSoldier : 0);
 
 export function declareWarError(state: GameState, kingdom: KingdomId): string | null {
   const g = state.general;
@@ -746,6 +797,20 @@ function updateGeneral(state: GameState): GameState {
     gen = { ...gen, paidAt: next.tick };
     next = { ...next, resources: gain(next.resources, { currency: pay }) };
     log.push(`King ${gen.king} sends ${pay} ${coinName(next)} for the war${gen.favour >= 70 ? ", with his thanks" : gen.favour < 30 ? ", and a cold letter" : ""}.`);
+    // The soldiers' wages. Short of coin, they lose heart, and some walk off.
+    const wages = upkeepOf(next);
+    if (wages > 0) {
+      const purse = Math.floor(next.resources.currency);
+      if (purse >= wages) {
+        next = { ...next, resources: spend(next.resources, { currency: wages }) };
+        log.push(`Wages for ${next.soldiers} soldiers: ${wages} ${coinName(next)}.`);
+      } else {
+        const gone = Math.max(1, Math.round(next.soldiers * GENERAL.upkeep.desert));
+        gen = { ...gen, drill: Math.max(0, (gen.drill ?? 0) - GENERAL.upkeep.unpaidDrill) };
+        next = loseSoldiers({ ...next, resources: { ...next.resources, currency: 0 } }, gone);
+        log.push(`We could not pay the soldiers in full. ${gone} desert, and the rest grumble.`);
+      }
+    }
   }
   // Sitting idle drains his patience.
   if (next.tick > gen.foughtAt + GENERAL.idle.after) {
@@ -2201,7 +2266,7 @@ export function assaultSetup(state: GameState, assault: { kingdom: KingdomId; mo
   const strength = (conquest ? kingdomDefense(state, assault.kingdom) : kingdomRaidDefense(state, assault.kingdom)) * DIFFICULTIES[state.difficulty].raiders;
   const { theirs, themBoost, tactic } = defenderLineup(Math.max(2, Math.round(strength)), seed, state.era, conquest ? 4 + state.era : 2 + Math.floor(state.era / 2), conquest ? Math.min(4, 1 + Math.floor(state.era / 2)) : 0, biome);
   const waves = planWaves({ seed, era: state.era, theirs, attack: assault.mode, big: true, ally: allyName(state, assault.kingdom) });
-  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era) };
+  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state) };
 }
 export const assaulting = (state: GameState) => !!state.assault;
 
@@ -4457,7 +4522,7 @@ export function warshipCap(state: GameState) {
   const counts = countBuildings(state);
   return (counts.dock ?? 0) * WARSHIP.perDock + (counts.shipyard ?? 0) * WARSHIP.perShipyard;
 }
-export const warshipCost = (state: GameState) => ({ wood: WARSHIP.cost.wood, currency: Math.round(WARSHIP.cost.currency * (1 + state.era * 0.5)) });
+export const warshipCost = (state: GameState) => warCost(state, { wood: WARSHIP.cost.wood, currency: Math.round(WARSHIP.cost.currency * (1 + state.era * 0.5)) });
 export function warshipError(state: GameState) {
   if (state.tutorialStep < TUTORIAL.length || state.mode === "last" || state.mp) return "Not now";
   if (state.era < 1) return "Warships come in the Ancient era";
@@ -4469,15 +4534,23 @@ export function warshipError(state: GameState) {
 
 // What training each kind of fighter costs, and why it can't be trained now.
 export type TrainKind = "warrior" | "archer" | "rider";
-export function trainCost(kind: TrainKind) {
-  return kind === "archer" ? ARCHER.cost : kind === "rider" ? RIDER.cost : TRAIN_COST;
+export function trainCost(kind: TrainKind, state?: GameState): Partial<Resources> {
+  const cost = kind === "archer" ? ARCHER.cost : kind === "rider" ? RIDER.cost : TRAIN_COST;
+  return state ? warCost(state, cost) : cost;
+}
+// In General mode the war is paid from the war chest: what the army needs
+// (food, timber, iron) is bought with coin, so its costs are in coin.
+export function warCost(state: GameState, cost: Partial<Resources>): Partial<Resources> {
+  if (state.mode !== "general") return cost;
+  const W = GENERAL.coinFor;
+  return { currency: Math.round((cost.currency ?? 0) + (cost.food ?? 0) * W.food + (cost.wood ?? 0) * W.wood + (cost.stone ?? 0) * W.stone + (cost.knowledge ?? 0) * W.knowledge) };
 }
 export function trainError(state: GameState, kind: TrainKind) {
   if (kind === "archer" && !state.researched.includes("archery")) return "Learn Archery first";
   if (kind === "rider" && !state.researched.includes("horseback")) return "Learn Horse Riding first";
   if (warriorCap(state) === 0) return "Build a War Camp first";
   if (state.soldiers >= warriorCap(state)) return "The War Camps are full";
-  if (!canAfford(state, trainCost(kind))) return "Not enough to pay for it";
+  if (!canAfford(state, trainCost(kind, state))) return "Not enough to pay for it";
   return null;
 }
 
@@ -4535,6 +4608,9 @@ export function mercPower(state: GameState) {
 
 // How hard each warrior fights: bronze doubles it, iron triples it.
 function armsFactor(state: GameState) {
+  return baseArms(state) * generalStrength(state);
+}
+function baseArms(state: GameState) {
   if (state.researched.includes("tanks")) return 5;
   if (state.researched.includes("knights")) return KNIGHTS.strength;
   return state.researched.includes("legions") ? IRON_STRENGTH : state.researched.includes("bronze-arms") ? 2 : 1;
@@ -6672,6 +6748,9 @@ export function battleRoster(state: GameState): { roster: Roster; usBoost: numbe
   return { roster, usBoost: armsFactor(state) * scale, scale };
 }
 
+// A drilled, well-armed General's army breaks less easily.
+const ourNerve = (state: GameState) => (generalNerve(state) < 1 ? { us: generalNerve(state) } : undefined);
+
 // Commanding is possible against raiders, armies and the Roman legion (not a
 // rival player's raid: multiplayer keeps its own clock, so there the legion is
 // settled by defense against attack).
@@ -6699,8 +6778,8 @@ export function commandSetup(state: GameState, raid: Raid, placements: Placed[])
   const waves = planWaves({ seed, era: state.era, theirs, big: kind === "army" || raid.strength >= 10, ally: allyName(state, raid.kingdom) });
   // Roman soldiers are drilled: better arms, and they hold their nerve where
   // raiders break and run.
-  if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { them: 0.6 }, waves, captain: "centurion" };
-  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era) };
+  if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { ...ourNerve(state), them: 0.6 }, waves, captain: "centurion" };
+  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state) };
 }
 
 // What their leader in a battle is called, by era.
@@ -7685,9 +7764,13 @@ function step(state: GameState, action: Action): GameState {
     case "train": {
       const kind = action.kind ?? "warrior";
       if (tutorialLocked(state, "train") || state.soldiers >= warriorCap(state) || trainError(state, kind)) return state;
-      const cost = trainCost(kind);
+      const cost = trainCost(kind, state);
+      // A raw recruit dilutes the army's drill (General mode).
+      const g = state.general;
+      const general = g && g.drill ? { general: { ...g, drill: (g.drill * state.soldiers) / (state.soldiers + 1) } } : {};
       return withMeters({
         ...addTally(state, "trained", 1),
+        ...general,
         soldiers: state.soldiers + 1,
         // After Hunting Spears, new warriors carry spears.
         spearmen: spearmenOf(state) + (kind === "warrior" && state.researched.includes("spears") ? 1 : 0),
@@ -8063,8 +8146,29 @@ function step(state: GameState, action: Action): GameState {
       return withMeters({
         ...state,
         general: { ...g, siege: g.siege + 1 },
-        resources: spend(state.resources, GENERAL.siege.cost),
+        resources: spend(state.resources, siegeCost(state)),
         log: [`A siege engine is built: ${g.siege + 1} ready for the next conquest.`, ...state.log].slice(0, 30),
+      });
+    }
+
+    case "drillArmy": {
+      const g = state.general;
+      if (!g || drillError(state)) return state;
+      const before = drillName(state);
+      const next = { ...state, general: { ...g, drill: Math.min(100, (g.drill ?? 0) + GENERAL.drill.gain), drilledAt: state.tick }, resources: spend(state.resources, drillCost(state)) };
+      const after = drillName(next);
+      return withMeters({ ...next, log: [after !== before ? `Drill in the yard: our army is ${after.toLowerCase()} now!` : "Drill in the yard: marching, blocks and blades.", ...state.log].slice(0, 30) });
+    }
+
+    case "buyArms": {
+      const g = state.general;
+      const a = armoury(action.id);
+      if (!g || !a || armsError(state, action.id)) return state;
+      return withMeters({
+        ...state,
+        general: { ...g, arms: [...(g.arms ?? []), a.id] },
+        resources: spend(state.resources, warCost(state, a.cost)),
+        log: [`The smiths are done: ${a.name.toLowerCase()} for the whole army.`, ...state.log].slice(0, 30),
       });
     }
 

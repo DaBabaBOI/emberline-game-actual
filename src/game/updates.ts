@@ -10,6 +10,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-09",
     items: [
       "General mode is now only about the war, as asked in the feedback: the King's stewards feed and run the town, so there is no starving, sickness, fires, unrest or worn-out land to manage, and no town event cards. The town's meters are gone from the screen, and you can only build for the war (War Camps, watch towers, walls, castles, shipyards and smithies). The feast for the town is gone too.",
+      "General mode has much more to the army: drill your soldiers from Recruits up to Elite (drills and won battles make veterans, raw recruits lower it a little), arm them at the smithy's Armoury (steel blades, mail, plate, crossbows, war horses, drums and banners), and pay their wages each payday or some will desert. A drilled, well-armed army hits harder and holds its nerve in battle. You can also train five soldiers at once.",
     ],
   },
   {
