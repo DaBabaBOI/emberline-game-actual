@@ -1,6 +1,8 @@
 "use client";
 
+import { useEffect } from "react";
 import { CONTACT, RUINS_DIG } from "@/game/content";
+import { playSfx } from "@/lib/audio";
 import { canAfford, defenseStrength, giftCost, kingdomArmy, kingdomInfo, kingdomRaidDefense, ruinsFind } from "@/game/engine";
 import { isleById } from "@/game/world";
 import type { Resources } from "@/game/types";
@@ -17,6 +19,11 @@ const costText = (cost: Partial<Resources>) =>
 export function ContactModal() {
   const { state, dispatch } = useGame();
   const c = state.contact;
+  // A swell as the strangers come down to the shore (once for each people).
+  const who = c && !state.debrief ? c.kingdom : null;
+  useEffect(() => {
+    if (who) playSfx("swell");
+  }, [who]);
   if (!c || state.debrief) return null;
   const info = kingdomInfo(state, c.kingdom);
   const cost = giftCost(state, c.kingdom);
@@ -46,7 +53,7 @@ export function ContactModal() {
     },
   ];
   return (
-    <div className="pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-black/30" data-testid="contact-modal">
+    <div className="title-bars pointer-events-auto absolute inset-0 z-30 flex items-center justify-center bg-black/30" data-testid="contact-modal">
       <div className="pixel-panel w-[min(92vw,420px)] p-5">
         <div className="mb-2 flex items-center gap-2">
           <span className="inline-block h-8 w-8 border-[3px] border-[#140e0a]" style={{ background: `linear-gradient(${info.sail} 60%, ${info.stripe} 60%)` }} />

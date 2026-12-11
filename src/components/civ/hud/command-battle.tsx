@@ -32,6 +32,7 @@ import {
   studied,
   waterAt,
   type BattleEvent,
+  type Biome,
   type BattleResult,
   type BattleSim,
   type Field as Ground,
@@ -43,6 +44,9 @@ import {
 import { mulberry32 } from "@/game/noise";
 import type { IconId } from "@/game/sprites";
 import { playSfx } from "@/lib/audio";
+import { prefersLessMotion, setFilm, useFilm, useGraphics } from "@/lib/graphics";
+import { formatYear } from "@/game/content";
+import { CineBars, CineCam, cineMoment, newCine, OPEN_SECONDS, type Cine } from "./battle-cinema";
 import { currentShot, endShot } from "./letterbox";
 import { cn } from "@/lib/utils";
 
@@ -170,6 +174,28 @@ function BattleScreen() {
       return 0;
     });
   const [result, setResult] = useState<BattleResult | null>(null);
+  // Film mode: the opening sweep and title, slow motion for big moments, the
+  // end's title card (all skippable, and off for less motion).
+  const film = useFilm();
+  const graphics = useGraphics();
+  const cine = useRef<Cine>(newCine());
+  const [opening, setOpening] = useState(false);
+  const openTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const skipOpening = () => {
+    cine.current.open = 0;
+    if (openTimer.current) clearTimeout(openTimer.current);
+    setOpening(false);
+  };
+  const toggleFilm = () => {
+    const next = !film;
+    setFilm(next);
+    cine.current.on = next && !prefersLessMotion();
+    if (!next) {
+      cine.current.moment = null;
+      cine.current.end = null;
+      skipOpening();
+    }
+  };
   const [count, setCount] = useState<Tally | null>(null);
   // Who is picked, and who the player fights as.
   const [picked, setPicked] = useState<number[]>([]);
@@ -300,6 +326,20 @@ function BattleScreen() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase]);
 
+  // Any key skips the opening (the fight's own keys still work).
+  useEffect(() => {
+    if (!opening) return;
+    const onKey = () => skipOpening();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [opening]);
+  useEffect(() => {
+    const timer = openTimer;
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+    };
+  }, []);
+
   // A click on the field in the fight: on one of ours, pick them (shift: add
   // or take away); on open ground, send whoever is picked there.
   const clickFight = (x: number, z: number, shift: boolean) => {
@@ -368,13 +408,28 @@ function BattleScreen() {
     setPhase("fight");
     if (stance === "hold") give({ kind: "hold", ids: ours() });
     playSfx("battle");
+    cine.current = { ...newCine(), on: film && !prefersLessMotion() };
+    if (cine.current.on) {
+      cine.current.open = performance.now();
+      setOpening(true);
+      playSfx("swell");
+      openTimer.current = setTimeout(() => setOpening(false), OPEN_SECONDS * 1000);
+    }
   };
   const finish = (s: BattleSim) => {
     setResult(battleResult(s));
     setHero(null);
     pick([]);
     setPhase("done");
+    const c = cine.current;
+    if (c.on) {
+      c.open = 0;
+      c.moment = null;
+      c.end = { start: performance.now(), won: s.won };
+      setOpening(false);
+    }
     playSfx(s.won ? "win" : "lose");
+    if (c.on) playSfx(s.won ? "triumph" : "dirge");
   };
   const skip = () => {
     const s = sim.current;
@@ -431,11 +486,25 @@ function BattleScreen() {
   const hasChief = (roster.chief ?? 0) > 0;
   const groups = MOBILE.filter((k) => (roster[k] ?? 0) > 0);
   const a = (word: string) => (/^[aeiou]/i.test(word) ? "an" : "a");
+  // The film's title card: where, when, and who against whom.
+  const isle = assault ? kingdomInfo(state, assault.kingdom).isle : null;
+  const battleName = `The Battle of ${isle ? isle.name : PLACES[field.biome]}`;
+  const kicker = `${formatYear(state.year)} · ${assault ? (assault.mode === "raid" ? "A raid across the sea" : "A war of conquest") : roman ? "The legion has come" : "They have landed"}`;
+  const versus = `${state.nation ?? "The Emberfolk"} against ${enemy ? kingdomName(state, enemy) : roman || scouts ? "Rome" : "the raiders"}`;
+  const filmOn = film && phase !== "deploy";
+  const bigMoment = !!moment && (moment.shake ?? 0) >= 0.5;
 
   return (
     <div className="fixed inset-0 z-[65] bg-[#1b2a17]" data-testid="command-battle">
-      <Canvas dpr={[1, 1.5]} shadows camera={{ position: [0, 6.4, 7.2], fov: 46, near: 0.1, far: 120 }} gl={{ antialias: true }}>
-        <Field phase={phase} tool={tool} onPlace={place} onErase={erase} onFightClick={clickFight} era={state.era} field={field} sky={sky} />
+      <Canvas
+        dpr={[1, 1.5]}
+        shadows
+        camera={{ position: [0, 6.4, 7.2], fov: 46, near: 0.1, far: 120 }}
+        gl={{ antialias: true }}
+        // The film look: a little more contrast and colour (left out on Fast).
+        style={filmOn && graphics !== "fast" ? { filter: "contrast(1.08) saturate(1.14) brightness(0.97)" } : undefined}
+      >
+        <Field phase={phase} tool={tool} onPlace={place} onErase={erase} onFightClick={clickFight} era={state.era} field={field} sky={sky} rim={filmOn && graphics !== "fast"} />
         {sky.rain && <Rain />}
         <Army
           phase={phase}
@@ -450,9 +519,16 @@ function BattleScreen() {
           picked={pickedRef}
           onCount={tally}
           onDone={finish}
+          cineRef={cine}
         />
         {phase !== "deploy" && <OrbitControls makeDefault enablePan={false} target={[0, 0, 0]} minDistance={4} maxDistance={14} maxPolarAngle={1.3} />}
+        {phase !== "deploy" && <CineCam cineRef={cine} />}
       </Canvas>
+
+      {/* The film: darker corners, black bars (wide for the big moments). */}
+      {filmOn && <div className="cine-vignette pointer-events-none absolute inset-0" />}
+      {filmOn && <CineBars wide={opening || bigMoment || phase === "done"} />}
+      {phase === "fight" && film && bigMoment && <div key={`flash-${moment!.t}`} className="cine-flash pointer-events-none absolute inset-0" />}
 
       {/* Who is on the field, and the ground. */}
       <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center px-3">
@@ -522,6 +598,7 @@ function BattleScreen() {
             key={`${moment.t}-${moment.text}`}
             className={cn(
               "battle-moment font-pixel text-center text-2xl font-bold tracking-wide md:text-4xl",
+              film && bigMoment && "cine-moment-text",
               moment.good ? "text-amber-200" : "text-red-300",
             )}
             style={{ textShadow: "0 3px 0 #000, 0 0 18px rgba(0,0,0,0.7)" }}
@@ -674,6 +751,15 @@ function BattleScreen() {
                 {s === 0.5 ? "½" : s}×
               </button>
             ))}
+            <button
+              type="button"
+              onClick={toggleFilm}
+              className={cn("pixel-btn px-2 py-1", film ? "bg-amber-400 text-[#2b2119]" : "bg-[#4a3b2e]")}
+              title="Film mode: the camera sweeps in, big moments play in slow motion, and the end gets a title card"
+              data-testid="battle-film"
+            >
+              Film {film ? "on" : "off"}
+            </button>
             <button type="button" onClick={skip} className="pixel-btn bg-[#4a3b2e] px-2 py-1" data-testid="battle-skip">
               Skip to the end
             </button>
@@ -683,8 +769,14 @@ function BattleScreen() {
 
       {/* How it went. */}
       {phase === "done" && result && (
-        <div className="absolute inset-0 flex items-center justify-center bg-black/30 p-3">
-          <div className="pixel-panel w-full max-w-[420px] p-4 text-center" data-testid="battle-done">
+        <div className={cn("absolute inset-0 flex flex-col items-center justify-center p-3", film ? "bg-black/10" : "bg-black/30")}>
+          {film && (
+            <div className={cn("cine-end-title font-pixel mb-4 text-center text-5xl font-bold md:text-7xl", result.won ? "text-amber-300" : "text-red-400")} data-testid="battle-end-title">
+              {result.won ? "Victory" : "Defeat"}
+              <div className="cine-end-sub mt-1 text-sm font-normal tracking-[0.35em] text-white/85 md:text-base">{battleName}</div>
+            </div>
+          )}
+          <div className={cn("pixel-panel w-full max-w-[420px] p-4 text-center", film && "cine-end-panel")} data-testid="battle-done">
             <div className={cn("font-pixel text-3xl font-bold", result.won ? "text-amber-600" : "text-red-700")}>{result.won ? "Victory!" : "The line broke"}</div>
             <p className="mt-1 text-sm">
               {fell} of ours fell{result.oursFled ? `, ${result.oursFled} ran` : ""} · {result.theirsFell} of theirs fell{result.theirsFled ? `, ${result.theirsFled} ran` : ""}
@@ -703,9 +795,33 @@ function BattleScreen() {
           </div>
         </div>
       )}
+      {/* The film's opening: the title over the camera's sweep. */}
+      {opening && (
+        <div className="absolute inset-0 z-20 cursor-pointer" onClick={skipOpening} role="button" aria-label="Skip the opening" data-testid="battle-opening">
+          <div className="cine-open-bar absolute inset-x-0 top-0 h-[15vh] bg-black" />
+          <div className="cine-open-bar absolute inset-x-0 bottom-0 h-[15vh] bg-black" />
+          <div className="absolute inset-x-0 top-[36%] px-3 text-center [text-shadow:0_3px_8px_rgba(0,0,0,0.85)]">
+            <div className="cine-open-kicker font-pixel text-xs uppercase tracking-[0.45em] text-amber-300 md:text-sm">{kicker}</div>
+            <div className="cine-open-title font-pixel mt-2 text-4xl font-bold text-white md:text-6xl">{battleName}</div>
+            <div className="cine-open-sub mt-2 text-sm tracking-[0.25em] text-white/85 md:text-base">{versus}</div>
+          </div>
+          <span className="absolute bottom-[16vh] right-3 text-[11px] text-white/70">Click or press a key to skip</span>
+        </div>
+      )}
     </div>
   );
 }
+
+// The film's names for the ground a battle is fought on.
+const PLACES: Record<Biome, string> = {
+  grass: "the Long Field",
+  forest: "the Dark Wood",
+  hills: "the Windy Hills",
+  river: "the Ford",
+  marsh: "the Black Marsh",
+  open: "the Open Plain",
+  rocky: "the Broken Rocks",
+};
 
 // The field: grass with what the land is like where they landed (hills,
 // woods, a river and its fords, rocks, mud), our side lit blue (where we may
@@ -720,6 +836,7 @@ function Field({
   era,
   field,
   sky,
+  rim = false,
 }: {
   phase: Phase;
   tool: FighterKind | "erase";
@@ -729,6 +846,8 @@ function Field({
   era: number;
   field: Ground;
   sky: Sky;
+  // Film mode: a warm light from behind their line, rimming the fighters.
+  rim?: boolean;
 }) {
   const down = useRef(false);
   const grass = ["#6f9e45", "#7aa24c", "#8a9a50", "#5f8a3e", "#6a6a5a", "#4f9a5a"][Math.min(era, 5)];
@@ -771,6 +890,7 @@ function Field({
       <fog attach="fog" args={[sky.bg, ...sky.fog]} />
       <hemisphereLight args={sky.hemi} />
       <directionalLight position={sky.sun[2]} color={sky.sun[0]} intensity={sky.sun[1]} castShadow shadow-mapSize={[1024, 1024]} />
+      {rim && <directionalLight position={[-sky.sun[2][0], 2.5, -Math.abs(sky.sun[2][2]) - 6]} color="#ffb068" intensity={0.7} />}
       <mesh
         rotation={[-Math.PI / 2, 0, 0]}
         receiveShadow
@@ -1225,6 +1345,7 @@ function Army({
   picked,
   onCount,
   onDone,
+  cineRef,
 }: {
   phase: Phase;
   placed: Placed[];
@@ -1239,6 +1360,8 @@ function Army({
   picked: React.RefObject<number[]>;
   onCount: (c: Tally) => void;
   onDone: (s: BattleSim) => void;
+  // Film mode: slow motion for the big moments.
+  cineRef: React.RefObject<Cine>;
 }) {
   const clubs = useRef<Agent[]>([]);
   const spears = useRef<Agent[]>([]);
@@ -1285,7 +1408,7 @@ function Army({
     if (fighting && phase === "fight" && !s.over) {
       const left = (side: "us" | "them") => s.fighters.filter((f) => stillFighting(f) && f.side === side).length;
       const slow = Math.min(left("us"), left("them")) <= 1 ? SLOW_MO : 1;
-      acc.current += Math.min(delta, 0.1) * speed * slow;
+      acc.current += Math.min(delta, 0.1) * speed * Math.min(slow, cineRef.current.slow);
       while (acc.current >= STEP && !s.over) {
         stepBattle(s);
         acc.current -= STEP;
@@ -1334,6 +1457,8 @@ function Army({
         for (let i = 0; i < Math.round(4 + e.shake * 10); i++) puff(e.x + (Math.random() - 0.5) * 0.5, e.z + (Math.random() - 0.5) * 0.5, 0.12 + e.shake * 0.1, 1.1, 0.5);
         if (e.shake >= 0.3) playSfx("shout");
         if (e.shake >= 0.5) playSfx("battle");
+        // Film mode: the biggest ones play in slow motion.
+        if (e.shake >= 0.5 && cineMoment(cineRef.current, s.t, e.x, e.z)) playSfx("boom");
       }
       h.events = s.events.length;
       if (blows && now - h.clash > 90) {

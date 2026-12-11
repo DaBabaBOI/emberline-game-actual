@@ -124,3 +124,38 @@ export function prefersLessMotion() {
     return false;
   }
 }
+
+// Film mode for battles: the camera sweeps in, big moments play in slow
+// motion with black bars, and the end gets its own title card. On unless the
+// player turns it off (in a battle) or asks their device for less motion.
+const FILM_KEY = "emberline-film";
+let film: boolean | null = null;
+const filmListeners = new Set<() => void>();
+export function getFilm(): boolean {
+  if (film !== null) return film;
+  try {
+    film = localStorage.getItem(FILM_KEY) !== "off";
+  } catch {
+    film = true;
+  }
+  return film;
+}
+export function setFilm(next: boolean) {
+  film = next;
+  try {
+    localStorage.setItem(FILM_KEY, next ? "on" : "off");
+  } catch {
+    // Storage blocked: the choice still holds until the page is closed.
+  }
+  filmListeners.forEach((l) => l());
+}
+export function useFilm(): boolean {
+  return useSyncExternalStore(
+    (l) => {
+      filmListeners.add(l);
+      return () => filmListeners.delete(l);
+    },
+    getFilm,
+    () => true,
+  );
+}

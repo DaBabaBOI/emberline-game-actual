@@ -6,6 +6,8 @@ import { defenseStrength } from "@/game/engine";
 import { ERAS } from "@/game/content";
 import { currentShot, endShot, playShot, useShot } from "./letterbox";
 import { useLeader } from "@/components/civ/world/leader";
+import { playSfx } from "@/lib/audio";
+import { prefersLessMotion } from "@/lib/graphics";
 
 // When our warriors start fighting, the camera goes in close over the field
 // (a "battle" shot, with the black bars) and comes back a few seconds after the
@@ -37,6 +39,8 @@ export function BattleCamera() {
         : fighting.kingdom
           ? "An army is attacking"
           : "Raiders are attacking";
+    // The swell only when the shot plays (none for less motion).
+    if (!prefersLessMotion()) playSfx("swell");
     playShot({ kind: "battle", title: who, subtitle: "Click to leave the fight (train warriors to tip it)", seconds: 600, at: { x: tile.x, z: tile.z, y: tile.height } });
   }, [fighting, state.tiles, state.tick, walking]);
 

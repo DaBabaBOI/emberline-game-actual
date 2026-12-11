@@ -1058,3 +1058,74 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .age-card, .age-title, .age-realm { animation: none; }
 }
+
+/* Film mode in a commanded battle (hud/battle-cinema.tsx). The bars stay thin
+   through the fight and close in for the opening, the big moments and the end. */
+.cine-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 4vh;
+  background: #000;
+  transition: height 0.45s ease-out;
+}
+.cine-bar-top { top: 0; }
+.cine-bar-bottom { bottom: 0; }
+.cine-bar-wide { height: 12vh; }
+.cine-vignette {
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(8, 4, 2, 0.55) 100%);
+}
+@keyframes cine-flash {
+  0% { background: rgba(255, 244, 214, 0.55); }
+  100% { background: rgba(255, 244, 214, 0); }
+}
+.cine-flash { animation: cine-flash 0.5s ease-out both; }
+@keyframes cine-moment-text {
+  0% { opacity: 0; letter-spacing: 0.6em; transform: scale(1.15); }
+  25% { opacity: 1; }
+  100% { opacity: 1; letter-spacing: 0.08em; transform: none; }
+}
+.cine-moment-text { animation: cine-moment-text 1.6s ease-out both; text-shadow: 0 0 22px rgba(0, 0, 0, 0.9); }
+@keyframes cine-open-bar {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+.cine-open-bar:first-child { transform-origin: top; animation: cine-open-bar 0.5s ease-out both; }
+.cine-open-bar:nth-child(2) { transform-origin: bottom; animation: cine-open-bar 0.5s ease-out both; }
+@keyframes cine-rise {
+  from { opacity: 0; transform: translateY(14px); filter: blur(4px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+@keyframes cine-title {
+  0% { opacity: 0; letter-spacing: 0.5em; filter: blur(6px); }
+  60% { opacity: 1; filter: none; }
+  100% { opacity: 1; letter-spacing: 0.04em; }
+}
+.cine-open-kicker { animation: cine-rise 0.8s ease-out 0.4s both; }
+.cine-open-title { animation: cine-title 2s ease-out 0.7s both; }
+.cine-open-sub { animation: cine-rise 0.9s ease-out 1.5s both; }
+.cine-end-title { animation: cine-title 1.6s ease-out both; text-shadow: 0 0 26px rgba(0, 0, 0, 0.85), 0 3px 0 rgba(0, 0, 0, 0.7); }
+.cine-end-sub { animation: cine-rise 0.8s ease-out 1s both; }
+.cine-end-panel { animation: cine-rise 0.7s ease-out 1.4s both; }
+@media (prefers-reduced-motion: reduce) {
+  .cine-bar { transition: none; }
+  .cine-flash, .cine-moment-text, .cine-open-bar, .cine-open-kicker, .cine-open-title, .cine-open-sub, .cine-end-title, .cine-end-sub, .cine-end-panel { animation: none; }
+}
+
+/* The new-age and first-contact title cards: black bars close in. */
+.title-bars::before,
+.title-bars::after {
+  content: "";
+  position: fixed;
+  left: 0;
+  right: 0;
+  height: 13vh;
+  background: #000;
+  animation: cine-open-bar 0.5s ease-out both;
+  pointer-events: none;
+}
+.title-bars::before { top: 0; transform-origin: top; }
+.title-bars::after { bottom: 0; transform-origin: bottom; }
+@media (prefers-reduced-motion: reduce) {
+  .title-bars::before, .title-bars::after { animation: none; }
+}

@@ -3,7 +3,9 @@
 // The weapon ages and the far realms (REALMS): what the armourers are working
 // on, how to hurry them, and the title card when a new age comes in.
 
+import { useEffect } from "react";
 import { REALMS } from "@/game/content";
+import { playSfx } from "@/lib/audio";
 import { ageNeed, coinName, fundCost, fundError, kingdomInfo, realmsOn, weaponAge, weaponAgeDetail, weaponAgeName } from "@/game/engine";
 import { useGame } from "@/components/civ/game-provider";
 import { PixelIcon } from "@/components/civ/pixel-icon";
@@ -54,9 +56,14 @@ export function WeaponAgeBlock() {
 export function AgeCard() {
   const { state, dispatch } = useGame();
   const news = state.ageNews;
+  // The swell as the card comes up (once for each new age).
+  const tick = news?.tick;
+  useEffect(() => {
+    if (tick !== undefined) playSfx("swell");
+  }, [tick]);
   if (!news) return null;
   return (
-    <div className="pointer-events-auto fixed inset-0 z-[45] flex items-center justify-center bg-black/70 p-3" data-testid="age-card">
+    <div className="title-bars pointer-events-auto fixed inset-0 z-[45] flex items-center justify-center bg-black/70 p-3" data-testid="age-card">
       <div className="age-card w-[min(94vw,520px)] border-4 border-amber-500 bg-[#1b130d] p-5 text-center text-amber-50 shadow-2xl">
         <div className="font-pixel text-[11px] uppercase tracking-[0.3em] text-amber-400">A new age of war</div>
         <h2 className="age-title font-pixel mt-1 text-3xl font-bold">{weaponAgeName(news.age)}</h2>
