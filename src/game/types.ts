@@ -507,9 +507,6 @@ export interface GameState {
   // First person: the tree or rock the chief is working by hand, and how many
   // blows so far (every LEADER.fellHits-th brings a bonus).
   leaderWork?: { tile: number; hits: number };
-  // Story mode (story.ts): the chapter we're on, the scene showing (its intro
-  // before the objectives, its outro once they're done), and the chapters done.
-  story?: { chapter: number; scene: "intro" | "outro" | null; done: number[] };
   // Loaded from a save that was changed outside the game (see seal.ts), or
   // one without a seal at all (older, or with the seal removed): either way
   // it plays on, but can't post scores or speedrun times.

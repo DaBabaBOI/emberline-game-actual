@@ -9,6 +9,7 @@ export const UPDATES: Update[] = [
   {
     date: "2026-12-11",
     items: [
+      "Story mode (The Ember Keepers) has been taken out of the game. The other ways to play stay: From the Stone Age, Leader mode, Build to Last, General, Independence and multiplayer. A saved story game carries on as an ordinary game.",
       "General mode shows only the war, as asked in the feedback: the King takes care of the town, so its land, trees, soil and buildings are never touched while you are General (raiders now loot the war chest instead of wrecking buildings). The town's tools are gone from the screen (no planting, walking, planning, clearing, trading, selling, scouting or economy), the top bar shows only the war chest, the army, its drill and the King's favour, and Elder Ama stays out of it.",
       "General mode has its own advancements: War studies, paid from the war chest. Drillmasters, supply trains, barracks, royal heralds, field surgeons, siege craft, spies, naval doctrine, battle tactics and gunpowder each make the army or the war better for the rest of the game.",
       "The King's mood now matters: when he is unhappy he pays you half, when he is furious he pays nothing and warns you of the dungeon, and if his favour falls to nothing he throws you in the dungeon and puts a new general in your place. What you say to him counts too: respect and boasts of real victories please him a little, rudeness and demands for money annoy him, and insulting him when he already hates you gets you executed for treason.",
