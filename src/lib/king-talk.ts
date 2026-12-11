@@ -5,8 +5,8 @@
 // the villagers' kind, with him described as the speaker; offline, when it's
 // busy, or after a long talk, he falls back to lines of the game's own. The
 // Gemini key never comes here: it stays a secret of the Edge Function.
-import { formatYear } from "@/game/content";
-import { archersOf, generalOrder, kingdomArmy, kingdomName, mercsOf, ridersOf, warshipsOf } from "@/game/engine";
+import { GENERAL, formatYear } from "@/game/content";
+import { archersOf, generalOrder, kingMood, kingTone, kingdomArmy, kingdomName, mercsOf, orderDueIn, orderReward, petitionOf, ridersOf, titleName, warshipsOf } from "@/game/engine";
 import type { GameState, KingdomId } from "@/game/types";
 import { isOffensive } from "./names";
 import { PUBLISHABLE_KEY, SUPABASE_URL } from "./online";
@@ -15,13 +15,30 @@ const FUNCTION = "clever-endpoint";
 // The most lines the King speaks from Gemini in one audience (then his own).
 export const MAX_KING_ASKS = 10;
 
-export type KingLine = { who: "general" | "king"; text: string };
+// A line in the audience: the General's, the King's, or what happened at court
+// (favour won or lost, what he granted).
+export type KingLine = { who: "general" | "king" | "court"; text: string };
 
 const favourWord = (f: number) => (f >= 75 ? "very pleased with the General" : f >= 50 ? "fairly pleased" : f >= 25 ? "displeased and impatient" : "furious, close to dismissing the General");
+const temperWord = (state: GameState) => {
+  const a = kingMood(state).anger;
+  return a >= 1.7 ? "You are a harsh, short-tempered king: you anger fast and forgive slowly." : a >= 1.2 ? "You are a stern king who angers quickly." : a >= 0.8 ? "You are a fair king." : "You are a patient, kindly king.";
+};
 
 export function kingOf(state: GameState) {
   const g = state.general;
-  return `You are King ${g?.king ?? "Aldric"}, ruler of ${state.nation ?? "the realm"}, a proud medieval king who wants victories. The player is your General, who fights your wars for you. Right now you are ${favourWord(g?.favour ?? 50)}.`;
+  const title = titleName(state);
+  const run = g?.rudeRun ?? 0;
+  return [
+    `You are King ${g?.king ?? "Aldric"}, ruler of ${state.nation ?? "the realm"}, a proud medieval king who wants victories. The player is your General${title ? ` (whom you made ${title})` : ""}, who fights your wars for you.`,
+    temperWord(state),
+    `Right now you are ${favourWord(g?.favour ?? 50)}.`,
+    run >= 2 ? `The General has been insolent to you ${run} times in a row: you are getting angrier each time.` : "",
+    (g?.cells ?? 0) > 0 ? `You have thrown this General in the cells ${g!.cells} time(s) before.` : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+    .slice(0, 400);
 }
 
 // How the war is going, as the King's spies and stewards tell him.
@@ -36,7 +53,8 @@ export function warNow(state: GameState): string {
   if (g) {
     lines.push(`Battles won for the King: ${g.won}; lost: ${g.lost}. The King's favour: ${Math.round(g.favour)} of 100.`);
     const o = generalOrder(state);
-    if (o) lines.push(`The King's current order: ${o.title}.`);
+    const due = orderDueIn(state);
+    if (o) lines.push(`The King's current order: ${o.title} (reward ${orderReward(state)} gold${due !== null ? `; ${due < 200 ? "the deadline is close" : "there is time left"}` : ""}).`);
   }
   for (const id of Object.keys(state.kingdoms ?? {}) as KingdomId[]) {
     const k = state.kingdoms![id];
@@ -61,19 +79,71 @@ async function ask(body: object): Promise<Response> {
   });
 }
 
-// A line of the King's back to what the General said ("" = the audience begins).
-export async function talkToKing(say: string, history: KingLine[], state: GameState, asked: number): Promise<{ line: string; offline: boolean }> {
+// What the King's AI can tell the game at the end of a line (the Edge
+// Function asks for these tags): a sentence he passes ("[CELLS]",
+// "[EXECUTE]", "[SWORE]") and how well a petition was argued ("VERDICT: 0-3").
+export type KingSentence = "cells" | "execute" | "swore";
+export type KingReply = { line: string; offline: boolean; verdict?: number; sentence?: KingSentence };
+
+const CONDITIONAL = /\b(if|unless|next time|one more|once more|or else|or i|or you|dare|before i|should you|lest|careful|consider|warn|warning|would|could)\b/i;
+const CELLS = /(guards?\b[^.!?]*\b(take|seize|drag|throw|arrest|lock|remove|escort|haul)\b)|(\b(to|in|into)\s+the\s+(dungeons?|cells?|dark cells|stocks|tower)\b)|(\bthrow(n)?\b[^.!?]*\b(dungeons?|cells?)\b)/i;
+const DEATH = /\b(execute|executed|execution|headsman|behead|beheaded|gallows|to the block|off with (his|her|their|your|the general's) head)\b/i;
+// The sentence in what he said, when his AI didn't tag it (an older Edge
+// Function): an order, not a threat ("if you...").
+export function sentenceIn(line: string): KingSentence | undefined {
+  const orders = line.split(/(?<=[.!?])\s+/).filter((s) => !CONDITIONAL.test(s));
+  if (orders.some((s) => DEATH.test(s))) return "execute";
+  if (orders.some((s) => CELLS.test(s))) return "cells";
+  return undefined;
+}
+// The tags off the end of his line, and what they say.
+export function readReply(answer: string): { line: string; verdict?: number; sentence?: KingSentence } {
+  let line = answer;
+  let verdict: number | undefined;
+  let sentence: KingSentence | undefined;
+  const v = line.match(/VERDICT:?\s*([0-3])/i);
+  if (v) verdict = Number(v[1]);
+  const t = line.match(/\[(CELLS|EXECUTE|SWORE)\]/i);
+  if (t) sentence = t[1].toLowerCase() as KingSentence;
+  line = line
+    .replace(/VERDICT:?\s*[0-3]\.?/gi, "")
+    .replace(/\[(CELLS|EXECUTE|SWORE|NONE)\]/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+  return { line, verdict, sentence };
+}
+
+// A line of the King's back to what the General said ("" = the audience
+// begins). `petition`: what the General is asking for (the King's AI judges
+// how well they argue it). `event`: what just happened that he must react to.
+export async function talkToKing(
+  say: string,
+  history: KingLine[],
+  state: GameState,
+  asked: number,
+  opts: { petition?: string; event?: string } = {},
+): Promise<KingReply> {
   const said = history.filter((l) => l.who === "king").map((l) => l.text);
-  if (say && isOffensive(say)) return { line: pick(["Mind your tongue in my hall, General.", "Speak to your King with respect, General."], said), offline: true };
-  if (asked >= MAX_KING_ASKS) return { line: ownKingLine(state, say, said), offline: true };
-  const recent = history.slice(-6);
+  const own = (): KingReply => ({ line: ownKingLine(state, say, said, opts.event), offline: true });
+  // A sentence read from his words alone (not tagged by his AI) only counts
+  // when the General gave him cause.
+  const tone = say ? kingTone(say) : "plain";
+  const cause = tone === "insult" || tone === "insolent" || tone === "rude" || (state.general?.favour ?? 50) < 35;
+  const read = (line: string) => (cause ? sentenceIn(line) : undefined);
+  if (say && isOffensive(say)) return { line: pick(["Guards! Off with the General's head!", "Such filth in my hall? Headsman!"], said), offline: true, sentence: "swore" };
+  if (asked >= MAX_KING_ASKS) return own();
+  const recent = history.filter((l) => l.who !== "court").slice(-10);
+  const ask_ = opts.petition ? petitionOf(opts.petition)?.label : undefined;
   try {
     if (kingKnown !== false) {
-      const res = await ask({ kind: "king", king: kingOf(state), war: warNow(state), say: say.slice(0, 200), history: recent });
+      const res = await ask({ kind: "king", king: kingOf(state), war: warNow(state), say: say.slice(0, 200), history: recent, petition: ask_, event: opts.event?.slice(0, 200) });
       if (res.ok) {
         const data = (await res.json()) as { answer?: string };
         kingKnown = true;
-        if (data.answer) return { line: data.answer, offline: false };
+        if (data.answer) {
+          const r = readReply(data.answer);
+          if (r.line) return { ...r, offline: false, sentence: r.sentence ?? read(r.line) };
+        }
       } else if (res.status === 400 || res.status === 404) kingKnown = false;
       else throw new Error(String(res.status));
     }
@@ -81,19 +151,34 @@ export async function talkToKing(say: string, history: KingLine[], state: GameSt
       // The older function: the King speaks through the villagers' kind.
       const res = await ask({
         kind: "villager",
-        villager: `${kingOf(state)} You are not a villager: you are the King, and the one talking to you is your General (call them "General", never "Chief"). Speak of the war and the kingdoms.`,
+        villager: `${kingOf(state)} You are not a villager: you are the King, and the one talking to you is your General (call them "General", never "Chief"). Speak of the war and the kingdoms.`.slice(0, 400),
         town: warNow(state),
-        say: say.slice(0, 160),
+        say: (opts.event ? `(${opts.event}) ${say}` : say).slice(0, 160),
         history: recent.map((l) => ({ who: l.who === "general" ? "chief" : "them", text: l.text })),
       });
       if (!res.ok) throw new Error(String(res.status));
       const data = (await res.json()) as { answer?: string };
-      if (data.answer) return { line: data.answer.replace(/\bChief\b/g, "General"), offline: false };
+      if (data.answer) {
+        const line = data.answer.replace(/\bChief\b/g, "General");
+        return { line, offline: false, sentence: read(line) };
+      }
     }
     throw new Error("empty");
   } catch {
-    return { line: ownKingLine(state, say, said), offline: true };
+    return own();
   }
+}
+
+// His words for something he didn't like (a defeat, a missed deadline), for
+// the message on screen. At most one from Gemini every `REBUKE_GAP` ms;
+// otherwise, or offline, the game's own line.
+const REBUKE_GAP = 20000;
+let rebukedAt = 0;
+export async function kingRebukes(state: GameState, why: string, fallback: string): Promise<string> {
+  if (Date.now() - rebukedAt < REBUKE_GAP) return fallback;
+  rebukedAt = Date.now();
+  const r = await talkToKing("", [], state, 0, { event: `${why}. You are displeased: tell the General so, in 1 or 2 short sentences.` });
+  return r.offline || !r.line ? fallback : r.line;
 }
 
 function pick(options: string[], said: string[] = []) {
@@ -102,12 +187,26 @@ function pick(options: string[], said: string[] = []) {
   return from[Math.floor(Math.random() * from.length)];
 }
 
-// The game's own lines for the King, by how the war is going.
-export function ownKingLine(state: GameState, say = "", said: string[] = []): string {
+// The game's own lines for the King, by what was said and how the war is going.
+export function ownKingLine(state: GameState, say = "", said: string[] = [], event?: string): string {
   const g = state.general;
   const favour = g?.favour ?? 50;
   const order = generalOrder(state);
   const next = order ? `My order stands: ${order.title.toLowerCase()}.` : "Finish this war, General.";
+  if (event && /executed|swore/i.test(event)) return pick(["Guards! Off with the General's head!", "Enough! Take this traitor to the headsman."], said);
+  if (event && /cells/i.test(event)) return pick(["Guards! Take the General to the cells until they learn some manners.", "Enough of your tongue. Guards, to the cells with this one!"], said);
+  if (event && !say) return pick(["I am not pleased, General. Not pleased at all.", `Is this how you serve me? ${next}`], said);
+  const tone = say ? kingTone(say) : "plain";
+  const run = g?.rudeRun ?? 0;
+  if (tone === "insult" || tone === "insolent")
+    return run >= 2
+      ? pick(["Once more, General. Say it once more, and see where it gets you.", "My guards are listening, General. So am I. Choose your next words with care."], said)
+      : pick(["You forget yourself, General. I am your King.", "Watch your tongue in my hall."], said);
+  if (tone === "rude") return pick(["You do not make demands of your King.", "Mind your tone, General."], said);
+  if (tone === "flatter")
+    return (g?.sweet ?? 0) > GENERAL.words.sweetMost
+      ? pick(["Enough honey, General. Flattery wins no wars.", "Do you take me for a fool? Less praise, more victories."], said)
+      : pick(["Ha! You have a silver tongue, General. I like it.", "Well said. You may stay in my good graces, for now."], said);
   if (/gold|money|coin|pay|fund/i.test(say)) return pick([`Gold? Send a proper request to my treasurer, General: the war council has a page for it. ${next}`, "Every general wants gold. Win me battles, and the gold will follow."], said);
   if (/order|what.*do|next|plan|help/i.test(say)) return pick([`${next} ${order?.text ?? ""}`.trim(), `You know what I want, General. ${next}`], said);
   if (state.raid) return pick(["Their army is on our shore and you stand here talking? To the walls, General!", "Go! Drive them into the sea, and then come back to me."], said);

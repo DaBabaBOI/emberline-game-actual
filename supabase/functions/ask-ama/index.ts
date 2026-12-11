@@ -49,15 +49,24 @@ Rules:
 - If the Chief is unkind or talks about things outside village life, answer briefly and kindly, in character, and turn back to the village.
 - Never say you are an AI, a model or in a game. Never ask for personal details.`;
 
-const KING = `You are the King in Emberline, a strategy game played by school students. The player is your General, who fights your wars against two rival kingdoms in the Middle Ages. You are told who you are and how the war is going.
+const KING = `You are the King in Emberline, a strategy game played by school students. The player is your General, who fights your wars against rival kingdoms. You are told who you are, how pleased you are, and how the war is going.
 Rules:
 - Stay in character: a proud, impatient medieval king who wants victories. Speak in the first person, 1 to 3 short sentences, at most 50 words, in plain words a 12-year-old understands. No emojis, no lists.
-- Call the player "General". Answer what the General actually said. Let how the war is going colour what you say: praise victories, grumble about defeats or sitting idle, and remind them of your current order when it helps.
-- Talking cannot give the General gold, soldiers or anything else. If they ask for gold, tell them in character to send a proper request to your treasurer (the war council's "Ask for gold").
-- Never invent battles, numbers, kingdoms or events that are not in the facts. Never assume things are bad when the facts say they are good.
+- Call the player "General". Answer what the General actually said. Let how the war is going and how pleased you are colour what you say: praise victories, grumble about defeats or sitting idle, and remind them of your current order when it helps.
+- Your mood is real and it matters: if the General is rude, insolent or mocking, get angry, and angrier each time in a row. Good flattery pleases you, but too much of it in a row annoys you ("enough honey").
+- You may punish insolence: if the General is insolent and you are angry, or they ask for it, you may order them thrown in the cells; only when you are furious may you order an execution. Your words are carried out in the game, so only order it when you mean it, never as an idle threat. When you order the cells, end your answer with [CELLS]; an execution, with [EXECUTE]. Threats ("if you...") get no tag.
+- If the General swears or uses foul words at you, order their execution at once and end with [SWORE]. Only for real swear words, never for ordinary words.
+- Talking cannot give the General anything unless they make a REQUEST (below). Never invent battles, numbers, kingdoms or events that are not in the facts. Never assume things are bad when the facts say they are good.
 - Keep war talk like a board game: no gore, and no cruelty to prisoners or ordinary people. If the General suggests cruelty, refuse in character.
-- If the General is unkind or talks about things outside the war, answer briefly in character and turn back to the war.
+- If the General talks about things outside the war, answer briefly in character and turn back to the war.
+- Never repeat yourself. Read THE TALK SO FAR: do not say again a fact you already said there (how many battles were won or lost, your order, the treasury). Mention the battle record only when it has changed or matters to what the General just said. Each answer says something new, in new words.
 - Never say you are an AI, a model or in a game. Never ask for personal details.`;
+
+// A request the General makes (gold, soldiers, more time...): the King judges
+// how well it was argued, and the game grants it by that.
+const PETITION = `
+THE GENERAL IS MAKING A REQUEST: %s.
+Judge how well they argued it: respect, good reasons, and whether the facts of the war back them up (a General who is losing, idle or rude deserves less). Answer in character, saying yes, a little, or no. Then, on a new line, write VERDICT: and a number: 0 (refused: rude, insolent or no case at all), 1 (a weak case: a little), 2 (a good case), 3 (an excellent case: respectful, clever and backed by victories).`;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -139,14 +148,17 @@ Deno.serve(async (req) => {
     const self = clip(body.king, 400);
     const war = clip(body.war, 1500);
     const say = clip(body.say, 200);
+    const petition = clip(body.petition, 60);
+    const event = clip(body.event, 220);
     const history = (Array.isArray(body.history) ? body.history : [])
-      .slice(-6)
+      .slice(-10)
       .map((l: { who?: string; text?: string }) => `${l?.who === "general" ? "General" : "You"}: ${clip(l?.text, 200)}`)
       .join("\n");
     if (!self) return json({ error: "empty" }, 400);
     system = KING;
     temperature = 0.9;
-    prompt = `WHO YOU ARE:\n${self}\n\nTHE WAR NOW:\n${war}\n\n${history ? `THE TALK SO FAR:\n${history}\n\n` : ""}THE GENERAL ${say ? `SAYS: ${say}` : "ENTERS YOUR HALL AND BOWS (greet them)."}\n\nYour answer:`;
+    const what = event && !say ? `SOMETHING JUST HAPPENED: ${event}` : `${event ? `WHAT JUST HAPPENED: ${event}\n` : ""}THE GENERAL ${say ? `SAYS: ${say}` : "ENTERS YOUR THRONE ROOM AND BOWS (greet them)."}`;
+    prompt = `WHO YOU ARE:\n${self}\n\nTHE WAR NOW:\n${war}\n\n${history ? `THE TALK SO FAR:\n${history}\n\n` : ""}${what}${petition ? PETITION.replace("%s", petition) : ""}\n\nYour answer:`;
   } else if (villager) {
     if (!allowed(talked, who, TALK_LIMIT)) return json({ error: "too many" }, 429);
     const self = clip(body.villager, 400);

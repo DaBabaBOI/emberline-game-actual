@@ -4539,8 +4539,57 @@ export const GENERAL = {
   // pays nothing, below `threat` he threatens you. At 0 he has you thrown in
   // the dungeon; insult him below `treason` and he has you arrested on the spot.
   temper: { stingy: 30, nothing: 12, threat: 15, treason: 20 },
-  // What your words in an audience do to his favour (at most `most` up a day).
-  words: { insult: -12, rude: -4, respect: 1.5, boast: 2, emptyBoast: -3, most: 4, every: 300 },
+  // What your words in an audience do to his favour. Insults, insolence and
+  // rudeness cost more each time in a row (`run`: +50% each, up to 3x);
+  // flattery pleases him (`flatter`, less each time) until it's too much
+  // (`sweetMost` in a while: then it annoys him). Kind words give at most
+  // `most` in `every` ticks.
+  words: { insult: -12, insolent: -7, rude: -4, respect: 1.5, flatter: [5, 3, 1.5], tooSweet: -4, sweetMost: 3, boast: 3, emptyBoast: -3, most: 10, every: 300, run: 0.5, runMost: 3, runFor: 400 },
+  // How hard the King is, by difficulty. `anger`: how much more every loss of
+  // favour hurts; `grace`: how much each gain pleases him; `treason`: insult
+  // him below this favour and he has you executed; `cells`: insults or
+  // insolence this many times in a row and he throws you in the cells (the
+  // third time in the cells, you stay there); `deadline`: how long you get
+  // for each order (x GENERAL.deadline); `wages` and `pay`: soldiers' wages
+  // and the King's pay; `tithe`: his share of a war chest above `titheOver`;
+  // `raidGap` and `raidMore`: how often enemies at war come, and how much
+  // stronger they are for each kingdom we have taken.
+  moods: {
+    first: { anger: 0.6, grace: 1.25, treason: 10, cells: 4, deadline: 1.5, wages: 0.7, pay: 1.2, tithe: 0, raidGap: 1.2, raidMore: 0.03 },
+    easy: { anger: 0.8, grace: 1.1, treason: 15, cells: 4, deadline: 1.25, wages: 0.85, pay: 1.1, tithe: 0.05, raidGap: 1, raidMore: 0.05 },
+    normal: { anger: 1.3, grace: 0.9, treason: 24, cells: 3, deadline: 1, wages: 1.15, pay: 0.9, tithe: 0.15, raidGap: 0.8, raidMore: 0.08 },
+    hard: { anger: 1.8, grace: 0.7, treason: 34, cells: 2, deadline: 0.75, wages: 1.4, pay: 0.75, tithe: 0.25, raidGap: 0.6, raidMore: 0.12 },
+  } as Record<DifficultyId, { anger: number; grace: number; treason: number; cells: number; deadline: number; wages: number; pay: number; tithe: number; raidGap: number; raidMore: number }>,
+  // Each of his orders must be done within `deadline` ticks (x the mood's
+  // deadline, and `again` as long for each one already missed): missing one
+  // costs `late` favour. `titheOver`: the war chest he lets you keep.
+  deadline: 1000,
+  late: { favour: -8, again: 0.8, least: 350 },
+  titheOver: 600,
+  // The cells: favour, drill and soldiers lost, and the pay he keeps.
+  cells: { favour: -10, drill: 15, desert: 0.1 },
+  // What you can ask him for in an audience: how often (ticks), and what each
+  // case gets, by how well you argue it (0: badly or rudely ... 3: very well).
+  petitions: [
+    { id: "gold", label: "Ask for gold", say: "Your Majesty, the war chest runs low. Grant me gold, and I will turn it into victories for you.", every: 400, gets: [0, 0.4, 0.8, 1.2] },
+    { id: "troops", label: "Ask for soldiers", say: "Sire, lend me men from your own guard, and the enemy will feel it.", every: 600, gets: [0, 2, 4, 7] },
+    { id: "time", label: "Ask for more time", say: "Your Majesty, I humbly ask for more time to finish your order. It will be done, and done well.", every: 0, gets: [0, 0.15, 0.3, 0.5] },
+    { id: "reward", label: "Ask for a bigger reward", say: "Sire, this order is a hard one. Would you raise the reward for it?", every: 0, gets: [0, 0.1, 0.25, 0.4] },
+    { id: "victory", label: "Tell him of a victory", say: "Your Majesty, I bring news: we have won a battle in your name!", every: 0, gets: [0, 30, 60, 100] },
+    { id: "mercy", label: "Beg for mercy", say: "Your Majesty, I have failed you. Forgive me, and I swear I will win back your trust.", every: 500, gets: [0, 4, 8, 12] },
+    { id: "title", label: "Ask for a title", say: "Sire, I have won you battles. Would you honour me with a title?", every: 800, gets: [0, 0, 1, 1] },
+    { id: "alliance", label: "Propose an alliance", say: "Your Majesty, an alliance by marriage would keep one kingdom quiet while we fight the others.", every: 700, gets: [0, 15, 1, 1] },
+  ] as { id: string; label: string; say: string; every: number; gets: number[] }[],
+  // Titles he can give (each raises his pay by `titlePay`).
+  titles: ["Captain of the Guard", "Knight Commander", "Baron of the March", "Earl Marshal", "Duke of the Realm"],
+  titlePay: 0.1,
+  // His order's reward, by how pleased he is with you.
+  rewardFor: [
+    { from: 80, times: 1.3 },
+    { from: 60, times: 1.1 },
+    { from: 30, times: 1 },
+    { from: 0, times: 0.7 },
+  ],
   // What raiders who beat us take from the war chest (the town is the King's).
   plunder: 0.15,
   upkeep: { perSoldier: 3, unpaidDrill: 20, desert: 0.12 },

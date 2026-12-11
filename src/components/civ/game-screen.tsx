@@ -29,7 +29,8 @@ import { HintPanel } from "./hud/hints";
 import { GameAudio } from "./hud/game-audio";
 import { setMusicScene, unlockAudio } from "@/lib/audio";
 import { KingdomsPanel, LandmarkPicker } from "./hud/medieval";
-import { KingTalk, ModeIntro, WarCouncilPanel, WarStudiesPanel } from "./hud/general";
+import { ModeIntro, WarCouncilPanel, WarStudiesPanel } from "./hud/general";
+import { KingAudience, KingRebuke } from "./hud/king-audience";
 import { AgeCard } from "./hud/realms";
 import { SpacePanel } from "./hud/future";
 import { EconomyPanel } from "./hud/economy";
@@ -150,7 +151,8 @@ function Hud({ onRestart, match }: { onRestart: () => void; match: Match | null 
         {panel === "economy" && <EconomyPanel />}
         {panel === "council" && <CouncilPanel />}
         {panel === "war" && <WarCouncilPanel />}
-        {panel === "king" && !state.debrief && <KingTalk />}
+        {panel === "king" && !state.debrief && <KingAudience />}
+        {state.mode === "general" && !state.debrief && <KingRebuke />}
         {panel === "studies" && <WarStudiesPanel />}
         <GuideOverlay />
         <EventModal />
