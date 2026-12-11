@@ -163,6 +163,7 @@ import { COUNCIL, LAWS, leanOn } from "./council";
 import { ECONOMY, FORTUNES, INCOME, LEVELS, economyEffects, economyMood, hasEconomy, incomeOf, levelFor, startingLuck, unpaid, wageBill } from "./economy";
 import { MAX_FIGHTERS, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
 import { sealMatches, sealOf } from "./seal";
+import { isSwearing } from "./swears";
 import { farRealm, farRealmId, farRealmIndex, generateWorld, growWorld, homeName, isleById, islandOfKingdom, islesNear, kingdomIdOf } from "./world";
 import { cameosFor, EGGS, GOLDEN_DEER_FOOD, LITERACY_BUILDINGS, NAME_EGGS, nameEggMeters, nameEggOf, nameEggRaiders, type EggId } from "./easter";
 import type { IconId } from "./sprites";
@@ -289,6 +290,8 @@ export type Action =
   | { type: "buySiege" }
   | { type: "drillArmy" }
   | { type: "kingWords"; text: string }
+  | { type: "kingSentence"; kind: "cells" | "execute" | "swore" }
+  | { type: "petition"; id: string; quality: number }
   | { type: "study"; id: string }
   | { type: "buyArms"; id: string }
   // A commanded battle: where the player put the army (the fight is played
@@ -682,21 +685,69 @@ function advanceOrders(state: GameState): GameState {
     const o = generalOrder(next)!;
     // Each order counts its own battles.
     const marshal = o.id === "reach";
-    const g2 = { ...gen, order: gen.order + 1, favour: marshal ? 100 : Math.min(100, gen.favour + GENERAL.favour.order), raidsWon: 0, defended: 0 };
+    // The reward: more when he is pleased with us (and if we talked him into more).
+    const reward = orderReward(next);
+    const g2 = {
+      ...gen,
+      order: gen.order + 1,
+      favour: marshal ? 100 : clampFavour(gen.favour + tempered(next, GENERAL.favour.order)),
+      raidsWon: 0,
+      defended: 0,
+      orderSince: next.tick,
+      extended: false,
+      orderBonus: undefined,
+    };
     const after = { ...next, general: g2 };
     next = {
       ...after,
-      resources: gain(next.resources, { currency: o.reward }),
+      resources: gain(next.resources, { currency: reward }),
       log: [
         marshal
-          ? `The Eastern Reach has fallen. King ${gen.king} makes you his Lord Marshal and sends ${o.reward} ${coinName(next)}. But the world is wide: next, ${generalOrder(after)?.title.toLowerCase()}.`
-          : `Order done: ${o.title}. King ${gen.king} sends ${o.reward} ${coinName(next)}. Next: ${generalOrder(after)?.title}.`,
+          ? `The Eastern Reach has fallen. King ${gen.king} makes you his Lord Marshal and sends ${reward} ${coinName(next)}. But the world is wide: next, ${generalOrder(after)?.title.toLowerCase()}.`
+          : `Order done: ${o.title}. King ${gen.king} sends ${reward} ${coinName(next)}. Next: ${generalOrder(after)?.title}.`,
         ...next.log,
       ].slice(0, 30),
     };
   }
   return next;
 }
+
+// How much stronger enemy armies come in General mode: each kingdom we have
+// taken makes the rest arm harder (more so on harder games).
+export function generalThreat(state: GameState): number {
+  if (state.mode !== "general") return 1;
+  const taken = Object.values(state.kingdoms ?? {}).filter((k) => k.conquered).length;
+  return 1 + taken * kingMood(state).raidMore;
+}
+
+// What the current order pays when done: its reward, by how pleased the King
+// is with us, plus what we talked him into.
+export function orderReward(state: GameState): number {
+  const o = generalOrder(state);
+  const g = state.general;
+  if (!o || !g) return 0;
+  const times = GENERAL.rewardFor.find((r) => g.favour >= r.from)?.times ?? 1;
+  return Math.round(o.reward * times * (1 + (g.orderBonus ?? 0)));
+}
+// How long we have for the current order (ticks), and how long is left
+// (null: no deadline, as for finding new lands).
+export function orderDue(state: GameState): number {
+  const g = state.general;
+  const L = GENERAL.late;
+  return Math.max(L.least, Math.round(GENERAL.deadline * kingMood(state).deadline * Math.pow(L.again, g?.late ?? 0)));
+}
+export function orderDueIn(state: GameState): number | null {
+  const g = state.general;
+  const o = generalOrder(state);
+  if (!g || !o || o.id === "explore" || state.mode !== "general") return null;
+  return Math.max(0, (g.orderSince ?? state.tick) + orderDue(state) - state.tick);
+}
+
+const LOSS_WORDS: Partial<Record<GeneralNews, [string, string]>> = {
+  raidLost: ["The General's raid was beaten back", "Beaten back? My soldiers bleed and you bring me nothing!"],
+  defendLost: ["Enemy raiders beat the General's army at home and took coin from the war chest", "They walked into my land and robbed my war chest. Where were you, General?"],
+  conquestLost: ["The General's invasion of an enemy kingdom failed", "A whole invasion, wasted! Do you know what that army cost me?"],
+};
 
 function generalHears(before: GameState, news: GeneralNews): GameState {
   // Orders already done are settled first, so this battle counts for the next.
@@ -708,17 +759,32 @@ function generalHears(before: GameState, news: GeneralNews): GameState {
   // Royal heralds sing our victories at court.
   const change = said > 0 && studied(state, "heralds") ? said * 1.5 : said;
   const won = news === "raidWon" || news === "defended" || news === "conquered";
+  // A defeat: he lets us know, on screen, in his own words.
+  const loss = LOSS_WORDS[news];
+  const gen = loss ? rebuke(state, g, change, loss[0], loss[1]) : { ...g, favour: clampFavour(g.favour + tempered(state, change)) };
+  // On harder games, the kingdoms gang up: take one, and the next unfriendly
+  // one (no treaty) declares war on us.
+  let joined: KingdomId | undefined;
+  if (news === "conquered" && kingMood(state).raidMore >= 0.08) {
+    joined = (Object.keys(state.kingdoms ?? {}) as KingdomId[])
+      .filter((id) => {
+        const k = state.kingdoms![id];
+        return !k.conquered && !k.treaty && !gen.war.includes(id) && k.mood < DIPLOMACY.hostile + 25;
+      })
+      .sort((a, b) => kingdomInfo(state, a).ring - kingdomInfo(state, b).ring || a.localeCompare(b, undefined, { numeric: true }))[0];
+  }
   return {
     ...state,
+    ...(joined ? { log: [`Afraid they are next, ${kingdomName(state, joined)} declares war on us!`, ...state.log].slice(0, 30) } : {}),
     general: {
-      ...g,
-      favour: Math.max(0, Math.min(100, g.favour + change)),
+      ...gen,
       won: g.won + (won ? 1 : 0),
       lost: g.lost + (won ? 0 : 1),
       raidsWon: g.raidsWon + (news === "raidWon" ? 1 : 0),
       defended: g.defended + (news === "defended" ? 1 : 0),
       foughtAt: state.tick,
       drill: Math.min(100, (g.drill ?? 0) + (won ? GENERAL.drill.won * drillTeach(state) : 0)),
+      war: joined ? [...gen.war, joined] : gen.war,
     },
   };
 }
@@ -727,8 +793,15 @@ function generalHears(before: GameState, news: GeneralNews): GameState {
 export const coinName = (state: GameState) => ERAS[state.era].currency.toLowerCase();
 // What the king pays us now, by his favour.
 // Displeased, he pays half; furious, nothing at all.
-export const kingsPay = (favour: number) =>
-  favour < GENERAL.temper.nothing ? 0 : Math.round((GENERAL.pay.base + GENERAL.pay.perFavour * favour) * (favour < GENERAL.temper.stingy ? 0.5 : 1));
+// How hard he is (difficulty) and our title at court change it too.
+export const kingsPay = (favour: number, state?: GameState) =>
+  favour < GENERAL.temper.nothing
+    ? 0
+    : Math.round(
+        (GENERAL.pay.base + GENERAL.pay.perFavour * favour) *
+          (favour < GENERAL.temper.stingy ? 0.5 : 1) *
+          (state ? kingMood(state).pay * (1 + GENERAL.titlePay * (state.general?.title ?? 0)) : 1),
+      );
 // What he would give if we asked now (0: he says no), and why not.
 export function askKingError(state: GameState): string | null {
   const g = state.general;
@@ -796,7 +869,8 @@ function loseSoldiers(state: GameState, gone: number): GameState {
   return { ...state, soldiers: left, spearmen: Math.round(spearmenOf(state) * f), archers: Math.round(archersOf(state) * f), riders: Math.round(ridersOf(state) * f) };
 }
 // What the soldiers' wages come to each payday.
-export const upkeepOf = (state: GameState) => (state.mode === "general" ? Math.round(state.soldiers * GENERAL.upkeep.perSoldier * (studied(state, "supply") ? 0.6 : 1)) : 0);
+export const upkeepOf = (state: GameState) =>
+  state.mode === "general" ? Math.round(state.soldiers * GENERAL.upkeep.perSoldier * kingMood(state).wages * (studied(state, "supply") ? 0.6 : 1)) : 0;
 
 // General mode's war studies.
 export const studied = (state: GameState, id: string) => state.mode === "general" && !!state.general?.studied?.includes(id);
@@ -836,7 +910,7 @@ function updateGeneral(state: GameState): GameState {
   }
   // Payday.
   if (next.tick >= gen.paidAt + GENERAL.payday) {
-    const pay = gen.favour > 0 ? kingsPay(gen.favour) : 0;
+    const pay = gen.favour > 0 ? kingsPay(gen.favour, next) : 0;
     gen = { ...gen, paidAt: next.tick };
     next = { ...next, resources: gain(next.resources, { currency: pay }) };
     log.push(
@@ -853,17 +927,38 @@ function updateGeneral(state: GameState): GameState {
         log.push(`Wages for ${next.soldiers} soldiers: ${wages} ${coinName(next)}.`);
       } else {
         const gone = Math.max(1, Math.round(next.soldiers * GENERAL.upkeep.desert));
-        gen = { ...gen, drill: Math.max(0, (gen.drill ?? 0) - GENERAL.upkeep.unpaidDrill) };
+        gen = rebuke(next, { ...gen, drill: Math.max(0, (gen.drill ?? 0) - GENERAL.upkeep.unpaidDrill) }, -3, `The General could not pay the soldiers, and ${gone} deserted`, "My soldiers, deserting for want of pay? You were given gold, General. Where did it go?");
         next = loseSoldiers({ ...next, resources: { ...next.resources, currency: 0 } }, gone);
         log.push(`We could not pay the soldiers in full. ${gone} desert, and the rest grumble.`);
       }
     }
+    // A demanding King: his treasurer takes his share of a full war chest.
+    const keep = GENERAL.titheOver;
+    const tithe = Math.floor(Math.max(0, next.resources.currency - keep) * kingMood(next).tithe);
+    if (tithe > 0) {
+      next = { ...next, resources: spend(next.resources, { currency: tithe }) };
+      log.push(`King ${gen.king}'s treasurer takes the crown's share of the war chest: ${tithe} ${coinName(next)}.`);
+    }
   }
-  // Sitting idle drains his patience.
-  if (next.tick > gen.foughtAt + GENERAL.idle.after) {
+  // Sitting idle drains his patience (sooner and faster on harder games).
+  const mood = kingMood(next);
+  if (next.tick > gen.foughtAt + GENERAL.idle.after / mood.anger) {
     const before = gen.favour;
-    gen = { ...gen, favour: Math.max(0, gen.favour - GENERAL.idle.drain) };
-    if (Math.floor(before / 10) !== Math.floor(gen.favour / 10)) log.push(`King ${gen.king} grows impatient: "Where are my victories, General?"`);
+    gen = { ...gen, favour: Math.max(0, gen.favour - GENERAL.idle.drain * mood.anger) };
+    if (Math.floor(before / 10) !== Math.floor(gen.favour / 10)) {
+      log.push(`King ${gen.king} grows impatient: "Where are my victories, General?"`);
+      gen = rebuke(next, gen, 0, "The General has not fought a battle for a long time", "Where are my victories, General? My enemies sleep soundly while you sit in camp.");
+    }
+  }
+  // His orders come with a deadline: late, and he is angry, and the next is due sooner.
+  if (gen.orderSince === undefined) gen = { ...gen, orderSince: next.tick };
+  else {
+    const left = orderDueIn({ ...next, general: gen });
+    const o = generalOrder(next);
+    if (left === 0 && o) {
+      gen = rebuke(next, { ...gen, late: (gen.late ?? 0) + 1, orderSince: next.tick, extended: false }, GENERAL.late.favour, `The General missed your deadline for the order "${o.title}"`, `"${o.title}" is still not done? You try my patience, General. You have less time now.`);
+      log.push(`You missed King ${gen.king}'s deadline: "${o.title}". He is angry, and gives you less time now.`);
+    }
   }
   next = { ...next, general: gen, log: log.length ? [...log.reverse(), ...next.log].slice(0, 30) : next.log };
   // His orders, one after another.
@@ -884,53 +979,297 @@ function updateGeneral(state: GameState): GameState {
 
 // ---- What we say to the King ----
 
-// How the General spoke to the King: insulting, rude (demanding money),
-// respectful, boasting, or nothing in particular.
-export type KingTone = "insult" | "rude" | "respect" | "boast" | "plain";
+// How hard this King is (by difficulty), and favour changes through his
+// temper: losses hurt more on harder games, gains please him less.
+export const kingMood = (state: GameState) => GENERAL.moods[state.difficulty] ?? GENERAL.moods.normal;
+export const tempered = (state: GameState, change: number) => (change < 0 ? change * kingMood(state).anger : change * kingMood(state).grace);
+const clampFavour = (f: number) => Math.max(0, Math.min(100, f));
+
+// Something he didn't like: favour lost (through his temper), and a line of
+// his on screen (the game asks Gemini for his own words for it).
+type General = NonNullable<GameState["general"]>;
+function rebuke(state: GameState, gen: General, change: number, why: string, line: string): General {
+  const lost = tempered(state, change);
+  return { ...gen, favour: clampFavour(gen.favour + lost), rebuke: { n: (gen.rebuke?.n ?? 0) + 1, why, line, change: Math.round(lost) } };
+}
+
+// How the General spoke to the King: swearing, insulting, insolent (defiant,
+// mocking), rude (demanding), flattering, respectful, boasting, or nothing
+// in particular.
+export type KingTone = "curse" | "insult" | "insolent" | "rude" | "flatter" | "respect" | "boast" | "plain";
+const INSULTS = ["fool", "foolish", "idiot", "idiotic", "stupid", "coward", "cowardly", "fat", "useless", "pathetic", "dumb", "loser", "hate", "old man", "tyrant", "traitor", "clown", "moron", "worthless", "bald", "ugly", "incompetent", "trash", "suck", "sucks", "bad king", "terrible", "awful", "noob", "nub", "bozo", "dummy", "weak", "weakling", "lame", "cringe", "stinky", "smelly", "stink", "stinks", "liar", "fraud", "worst", "garbage", "rubbish", "donkey", "pig", "rat", "snake", "peasant", "baby", "crybaby", "brainless", "nobody likes", "die", "go die", "drop dead", "shut up", "screw you", "get lost", "dimwit", "buffoon", "oaf", "toad", "worm", "fake king", "puppet"];
+const INSOLENT = ["make me", "i refuse", "i won't", "i wont", "i will not", "whatever", "go away", "leave me alone", "do it yourself", "fight it yourself", "i quit", "fire me", "dismiss me", "put me in", "throw me in", "lock me up", "execute me", "kill me", "behead me", "dungeon", "dungeons", "so what", "who cares", "i don't care", "i dont care", "don't care", "dont care", "not my problem", "boring", "you can't", "you cant", "try me", "i'm the real king", "im the real king", "i should be king", "overthrow", "rebel", "rebellion", "your crown", "step down", "lol", "lmao", "bruh", "cry about it", "skill issue", "deal with it", "ok boomer", "nobody asked"];
+const SHORT_NO = ["no", "nope", "nah", "never", "meh", "naw"];
+const FLATTER = ["greatest", "wisest", "wise", "mighty", "mightiest", "magnificent", "glorious", "handsome", "brilliant", "genius", "best king", "legendary", "noble", "beloved", "gracious", "your wisdom", "amazing", "awesome", "the best", "great king", "long live", "finest", "splendid", "majestic", "kindest", "bravest", "fearless", "admire", "honoured to serve", "honored to serve", "an honour", "an honor", "radiant", "best ruler", "golden", "beard is", "your beard", "most excellent", "excellent majesty", "incredible", "you are right", "you're right", "as you command", "as you wish"];
 export function kingTone(text: string): KingTone {
-  const t = ` ${text.toLowerCase().replace(/[^a-z' ]+/g, " ")} `;
+  if (isSwearing(text)) return "curse";
+  const t = ` ${text.toLowerCase().replace(/[^a-z' ]+/g, " ").replace(/\s+/g, " ")} `;
   const has = (words: string[]) => words.some((w) => t.includes(` ${w} `));
-  // An insult is one aimed at him ("you fool"), not at the enemy.
-  const atHim = has(["you", "you're", "youre", "your", "king", "majesty", "sire"]);
-  if (atHim && has(["fool", "idiot", "stupid", "coward", "fat", "useless", "pathetic", "dumb", "loser", "shut up", "hate", "old man", "tyrant", "traitor", "clown", "moron", "worthless", "bald", "ugly", "incompetent", "trash", "suck", "sucks"])) return "insult";
-  if (has(["give me", "pay me", "more money", "more gold", "more coins", "more florins", "i want", "i demand", "you owe", "hurry up"])) return "rude";
-  if (has(["won", "victory", "victories", "beat", "smashed", "crushed", "conquered", "bravely", "triumph"])) return "boast";
-  if (has(["majesty", "my king", "my lord", "sire", "honour", "honor", "serve", "loyal", "thank", "thanks", "please", "humbly", "grace", "glory"])) return "respect";
+  const words = t.trim().split(" ").filter(Boolean);
+  // An insult aimed at the enemy ("their king is a coward") is not one at him.
+  const atHim = has(["you", "you're", "youre", "your", "ur", "u", "king", "majesty", "sire", "thee", "thou"]);
+  const atThem = has(["enemy", "enemies", "they", "they're", "theyre", "them", "their", "steppe", "reach", "raiders", "foe", "foes"]);
+  if (has(INSULTS) && (atHim || !atThem)) return "insult";
+  // Words that are only an insult when aimed at him ("you are bad").
+  if (has(["you", "you're", "youre", "ur", "u", "king"]) && has(["bad", "so bad", "horrible", "annoying", "lazy", "slow", "boring", "mean", "evil", "greedy", "old", "nothing", "a joke", "joke"]) && !atThem) return "insult";
+  if (has(INSOLENT) || (words.length <= 3 && has(SHORT_NO))) return "insolent";
+  if (has(["give me", "pay me", "more money", "more gold", "more coins", "more florins", "i want", "i demand", "you owe", "hurry up", "now now", "gimme"])) return "rude";
+  if (has(FLATTER)) return "flatter";
+  if (has(["won", "win", "victory", "victories", "beat", "smashed", "crushed", "conquered", "bravely", "triumph", "routed"])) return "boast";
+  if (has(["majesty", "my king", "my lord", "sire", "honour", "honor", "serve", "loyal", "thank", "thanks", "please", "humbly", "grace", "glory", "forgive", "sorry", "apologise", "apologize"])) return "respect";
   return "plain";
 }
 
-// His favour after our words: an insult costs a lot (and, when he is already
-// sick of us, our head), rudeness a little; respect and real victories please
-// him a little (only so much a while: flattery wears thin).
+// Executed on the spot (swearing at him, or insulting him when he is sick of us).
+function executed(state: GameState, line: string): GameState {
+  const g = state.general!;
+  const lost: GameState = { ...state, phase: "gameover", lostTo: "treason", general: { ...g, favour: 0 }, log: [line, ...state.log].slice(0, 30) };
+  return { ...lost, debrief: makeDebrief(lost, "loss") };
+}
+
+// Thrown in the cells: favour, drill and some soldiers lost, this payday's
+// pay kept. The third time, the cells are where you stay.
+export function jailed(state: GameState, why: string): GameState {
+  const g = state.general;
+  if (!g || state.phase !== "playing" || state.finished) return state;
+  const cells = (g.cells ?? 0) + 1;
+  if (cells >= 3 || g.favour + tempered(state, GENERAL.cells.favour) <= 0) {
+    const lost: GameState = {
+      ...state,
+      phase: "gameover",
+      lostTo: "dungeon",
+      general: { ...g, cells, favour: 0 },
+      log: [`${why} ${cells >= 3 ? "The third time in the cells" : "Out of all patience"}, King ${g.king} has the key thrown away. A new general takes your place.`, ...state.log].slice(0, 30),
+    };
+    return { ...lost, debrief: makeDebrief(lost, "loss") };
+  }
+  const C = GENERAL.cells;
+  const gone = state.soldiers ? Math.max(1, Math.round(state.soldiers * C.desert)) : 0;
+  const after = loseSoldiers(state, gone);
+  return {
+    ...after,
+    general: {
+      ...g,
+      cells,
+      rudeRun: 0,
+      favour: clampFavour(g.favour + tempered(state, C.favour)),
+      drill: Math.max(0, (g.drill ?? 0) - C.drill),
+      paidAt: state.tick,
+    },
+    log: [
+      `${why} Guards drag you to the cells. You are let out days later: the King keeps this payday's pay, the army has lost its edge${gone ? `, and ${gone} soldier${gone === 1 ? "" : "s"} went home` : ""}. ${cells === 2 ? "Once more, and you stay there." : ""}`.trim(),
+      ...state.log,
+    ].slice(0, 30),
+  };
+}
+
+// The King orders it in his own words (what Gemini has him say): "cells"
+// carries it out; "execute" too when he is truly sick of us (otherwise his
+// anger cools to the cells); "swore": the General swore at him.
+export function kingSentence(state: GameState, kind: "cells" | "execute" | "swore"): GameState {
+  const g = state.general;
+  if (state.mode !== "general" || !g || state.phase !== "playing" || state.finished) return state;
+  if (kind === "swore") return executed(state, `You swore at King ${g.king}. "Guards! Off with the General's head!" You are executed for treason.`);
+  if (kind === "execute" && g.favour < kingMood(state).treason * 1.5)
+    return executed(state, `King ${g.king} calls for the headsman, and this time he means it. You are executed for treason.`);
+  return jailed(state, kind === "execute" ? `King ${g.king} calls for the headsman, then thinks better of it.` : `King ${g.king} has had enough of you.`);
+}
+
+// His favour after our words. Swearing: executed. An insult when he is
+// already sick of us: executed. Insults, insolence and rudeness cost more
+// each time in a row, and enough of them in a row land you in the cells.
+// Respect and real victories please him; flattery pleases him most, but
+// too much of it in a while annoys him.
 export function kingHears(state: GameState, text: string): GameState {
   const g = state.general;
   if (state.mode !== "general" || !g || state.phase !== "playing" || state.finished) return state;
   const W = GENERAL.words;
+  const mood = kingMood(state);
   const tone = kingTone(text);
-  if (tone === "insult" && g.favour < GENERAL.temper.treason) {
-    const lost: GameState = { ...state, phase: "gameover", lostTo: "treason", log: [`You insulted King ${g.king} to his face. Guards! He has you executed for treason.`, ...state.log].slice(0, 30) };
-    return { ...lost, debrief: makeDebrief(lost, "loss") };
+  if (tone === "curse") return executed(state, `You swore at King ${g.king}. "Guards! Off with the General's head!" You are executed for treason.`);
+  if (tone === "insult" && g.favour < mood.treason) return executed(state, `You insulted King ${g.king} to his face, and he is sick of you. Guards! He has you executed for treason.`);
+  const bad = tone === "insult" || tone === "insolent" || tone === "rude";
+  if (bad) {
+    const run = (state.tick - (g.rudeAt ?? -1e6) <= W.runFor ? (g.rudeRun ?? 0) : 0) + 1;
+    const base = tone === "insult" ? W.insult : tone === "insolent" ? W.insolent : W.rude;
+    const change = tempered(state, base * Math.min(W.runMost, 1 + W.run * (run - 1)));
+    const angry = { ...state, general: { ...g, rudeRun: run, rudeAt: state.tick, favour: clampFavour(g.favour + change) } };
+    const line =
+      tone === "insult"
+        ? `King ${g.king} goes red: "Watch your tongue, General."`
+        : tone === "insolent"
+          ? `King ${g.king} glares: "You forget who you speak to, General."`
+          : `King ${g.king} frowns at your tone.`;
+    const said = { ...angry, log: [`${line} (favour ${Math.round(change)}${run > 1 ? `, ${run} in a row` : ""})`, ...state.log].slice(0, 30) };
+    if (tone !== "rude" && run >= mood.cells) return jailed(said, `"Enough!" King ${g.king} has heard ${run} insolent answers in a row.`);
+    if (said.general!.favour <= 0) return jailed(said, `King ${g.king} has lost all patience with you.`);
+    return said;
   }
+  // Kind words: at most W.most favour in a while.
   const fresh = state.tick >= (g.kindSince ?? -1e6) + W.every;
   const given = fresh ? 0 : (g.kindWords ?? 0);
-  const recentWin = g.won > 0 && state.tick - g.foughtAt < 600;
-  let change = tone === "insult" ? W.insult : tone === "rude" ? W.rude : tone === "respect" ? W.respect : tone === "boast" ? (recentWin ? W.boast : W.emptyBoast) : 0;
+  const sweet = (fresh ? 0 : (g.sweet ?? 0)) + (tone === "flatter" ? 1 : 0);
+  const recentWin = g.won > (g.told ?? 0) && state.tick - g.foughtAt < 900;
+  let change = 0;
+  let line = "";
+  if (tone === "flatter") {
+    if (sweet > W.sweetMost) {
+      change = tempered(state, W.tooSweet);
+      line = `King ${g.king} waves you off: "Enough honey, General. Do you take me for a fool?"`;
+    } else {
+      change = tempered(state, W.flatter[Math.min(sweet - 1, W.flatter.length - 1)] * (g.favour < 25 ? 0.5 : 1));
+      line = sweet === W.sweetMost ? `King ${g.king} smiles, but he has heard enough sweet words for now.` : `King ${g.king} beams at your praise.`;
+    }
+  } else if (tone === "respect") {
+    change = tempered(state, W.respect);
+    line = `King ${g.king} nods at your respect.`;
+  } else if (tone === "boast") {
+    change = tempered(state, recentWin ? W.boast : W.emptyBoast);
+    line = recentWin ? `King ${g.king} is glad to hear of your victory.` : `King ${g.king} has heard no news of these victories.`;
+  }
   if (change > 0) change = Math.max(0, Math.min(change, W.most - given));
-  if (!change) return state;
-  const favour = Math.max(0, Math.min(100, g.favour + change));
-  const line =
-    tone === "insult"
-      ? `King ${g.king} goes red: "Watch your tongue, General." (favour ${Math.round(change)})`
-      : tone === "rude"
-        ? `King ${g.king} frowns at your tone. (favour ${Math.round(change)})`
-        : tone === "boast" && change < 0
-          ? `King ${g.king} has heard no news of these victories. (favour ${Math.round(change)})`
-          : `King ${g.king} is pleased with you. (favour +${Math.round(change * 10) / 10})`;
+  const calmer = { ...g, rudeRun: tone === "plain" ? (g.rudeRun ?? 0) : Math.max(0, (g.rudeRun ?? 0) - 1), sweet, kindSince: fresh ? state.tick : (g.kindSince ?? state.tick), kindWords: change > 0 ? given + change : given };
+  if (!change) return { ...state, general: calmer, log: line && tone === "flatter" ? [line, ...state.log].slice(0, 30) : state.log };
   return {
     ...state,
-    general: { ...g, favour, kindWords: change > 0 ? given + change : given, kindSince: change > 0 && fresh ? state.tick : (g.kindSince ?? state.tick) },
-    log: [line, ...state.log].slice(0, 30),
+    general: { ...calmer, favour: clampFavour(g.favour + change), told: tone === "boast" && recentWin ? g.won : g.told },
+    log: [`${line} (favour ${change > 0 ? "+" : ""}${Math.round(change * 10) / 10})`, ...state.log].slice(0, 30),
   };
+}
+
+// ---- Petitions: what we ask him for in an audience ----
+
+export const petitionOf = (id: string) => GENERAL.petitions.find((p) => p.id === id);
+export const titleName = (state: GameState) => {
+  const t = state.general?.title ?? 0;
+  return t > 0 ? GENERAL.titles[Math.min(t, GENERAL.titles.length) - 1] : null;
+};
+// A kingdom we could ally with by marriage: met, not ours, not at war with
+// us, no treaty yet, and not the one he has ordered us to take.
+export function allianceTarget(state: GameState): KingdomId | null {
+  const g = state.general;
+  if (!g) return null;
+  const o = generalOrder(state);
+  const ids = (Object.keys(state.kingdoms ?? {}) as KingdomId[]).filter((id) => {
+    const k = state.kingdoms![id];
+    // (While his set orders last, the Steppe and the Reach are his targets.)
+    const target = id === o?.kingdom || (g.order < GENERAL.orders.length && (id === "steppe" || id === "reach"));
+    return !k.conquered && !k.treaty && !g.war.includes(id) && !target;
+  });
+  return ids.sort((a, b) => kingdomInfo(state, a).ring - kingdomInfo(state, b).ring || a.localeCompare(b, undefined, { numeric: true }))[0] ?? null;
+}
+export function petitionError(state: GameState, id: string): string | null {
+  const g = state.general;
+  const p = petitionOf(id);
+  if (!g || !p || state.mode !== "general") return "Not now";
+  const last = g.petitioned?.[id];
+  if (p.every && last !== undefined && state.tick < last + p.every) return "You asked him that not long ago";
+  switch (id) {
+    case "gold":
+      return g.favour < 15 ? "He is too angry to hear of gold" : null;
+    case "troops":
+      return state.soldiers >= warriorCap(state) ? "No room for more soldiers (build a War Camp)" : g.favour < 20 ? "He is too angry to lend you men" : null;
+    case "time":
+      return orderDueIn(state) === null ? "This order has no deadline" : g.extended ? "You already asked for more time for this order" : null;
+    case "reward":
+      return !generalOrder(state) || generalOrder(state)!.id === "explore" ? "Not for this order" : g.orderBonus !== undefined ? "You already asked about this order's reward" : null;
+    case "victory":
+      return g.won <= (g.told ?? 0) ? "No new victory to tell him of" : state.tick - g.foughtAt > 900 ? "That news is old now" : null;
+    case "mercy":
+      return g.favour >= 45 ? "He is not angry enough with you to need it" : null;
+    case "title":
+      return (g.title ?? 0) >= GENERAL.titles.length
+        ? "You have the highest title"
+        : g.won < 3 * ((g.title ?? 0) + 1)
+          ? `Win ${3 * ((g.title ?? 0) + 1)} battles for him first`
+          : g.favour < 65
+            ? "He must be pleased with you first (favour 65)"
+            : null;
+    case "alliance":
+      return allianceTarget(state) ? null : "No kingdom to ally with";
+  }
+  return null;
+}
+
+// How well the General argued, as the game itself judges it (when the King's
+// AI can't): rude is 0, a plain ask 1; respect and good reasons add 1 each.
+export function petitionQuality(state: GameState, id: string, text: string): number {
+  const tone = kingTone(text);
+  if (tone === "curse" || tone === "insult" || tone === "insolent" || tone === "rude") return 0;
+  const words = text.trim().split(/\s+/).length;
+  let q = 1;
+  if (tone === "respect" || tone === "flatter" || /majesty|sire|my king|my lord|please|humbly/i.test(text)) q++;
+  const reasons = /because|since|so that|so we|so i|need|to win|to beat|to take|to crush|enemy|enemies|army|soldiers|kingdom|victory|won|for you|for the crown|for the realm|your glory|promise|swear|i will/i;
+  if (words >= 7 && reasons.test(text)) q++;
+  if (id === "mercy" && /sorry|forgive|apolog|mercy|beg|promise|never again/i.test(text)) q++;
+  if (state.general && state.general.favour < 25 && id !== "mercy") q--;
+  return Math.max(0, Math.min(3, q));
+}
+
+// The King answers a petition (q: how well it was argued, 0-3).
+export function petition(state: GameState, id: string, quality: number): GameState {
+  const g0 = state.general;
+  const p = petitionOf(id);
+  if (!g0 || !p || petitionError(state, id) || state.phase !== "playing" || state.finished) return state;
+  const q = Math.max(0, Math.min(3, Math.round(quality)));
+  const g: General = { ...g0, petitioned: { ...(g0.petitioned ?? {}), [id]: state.tick } };
+  const coins = coinName(state);
+  const say = (next: GameState, line: string) => ({ ...next, log: [line, ...next.log].slice(0, 30) });
+  const annoyed = (line: string) => say({ ...state, general: { ...g, favour: clampFavour(g.favour + tempered(state, -3)) } }, `${line} (favour ${Math.round(tempered(state, -3))})`);
+  switch (id) {
+    case "gold": {
+      if (!q) return annoyed(`King ${g.king} will not give you a coin for asking like that.`);
+      const gold = Math.round(kingsGrant(state) * p.gets[q] * kingMood(state).pay);
+      return say({ ...state, general: g, resources: gain(state.resources, { currency: gold }) }, `King ${g.king} grants you ${gold} ${coins}${q === 3 ? ", impressed by your case" : q === 1 ? ", grudgingly" : ""}.`);
+    }
+    case "troops": {
+      if (!q) return annoyed(`King ${g.king} keeps his guard for himself.`);
+      const n = Math.min(p.gets[q], warriorCap(state) - state.soldiers);
+      return say({ ...state, general: g, soldiers: state.soldiers + n, spearmen: spearmenOf(state) + n }, `King ${g.king} lends you ${n} soldiers of his own guard.`);
+    }
+    case "time": {
+      const due = orderDue(state);
+      const more = Math.round(due * p.gets[q]);
+      if (!q) return annoyed(`King ${g.king} gives you no more time. "Do it, General."`);
+      return say({ ...state, general: { ...g, extended: true, orderSince: (g.orderSince ?? state.tick) + more } }, `King ${g.king} gives you more time for his order.`);
+    }
+    case "reward": {
+      if (!q) return annoyed(`King ${g.king} is offended: "You will do it for your King, not for coin."`);
+      return say({ ...state, general: { ...g, orderBonus: p.gets[q] } }, `King ${g.king} raises the reward for his order by ${Math.round(p.gets[q] * 100)}%.`);
+    }
+    case "victory": {
+      if (!q) return annoyed(`King ${g.king} does not like how you tell it.`);
+      const gold = Math.round(p.gets[q] * kingMood(state).grace);
+      const up = tempered(state, q * 2);
+      return say(
+        { ...state, general: { ...g, told: g.won, favour: clampFavour(g.favour + up) }, resources: gain(state.resources, { currency: gold }) },
+        `King ${g.king} rewards the news with ${gold} ${coins} (favour +${Math.round(up)}).`,
+      );
+    }
+    case "mercy": {
+      if (!q) return annoyed(`King ${g.king} is not moved.`);
+      const up = tempered(state, p.gets[q]);
+      return say({ ...state, general: { ...g, favour: clampFavour(g.favour + up), rudeRun: 0 } }, `King ${g.king} softens and forgives you, a little (favour +${Math.round(up)}).`);
+    }
+    case "title": {
+      if (q < 2) return q ? say({ ...state, general: g }, `King ${g.king}: "Not yet, General. Win me more."`) : annoyed(`King ${g.king}: "A title? For that tongue?"`);
+      const title = (g.title ?? 0) + 1;
+      return say({ ...state, general: { ...g, title, favour: clampFavour(g.favour + tempered(state, 3)) } }, `King ${g.king} names you ${GENERAL.titles[title - 1]}! He pays you ${Math.round(GENERAL.titlePay * 100)}% more.`);
+    }
+    case "alliance": {
+      const id2 = allianceTarget(state);
+      if (!id2) return state;
+      if (!q) return annoyed(`King ${g.king} will not hear of it.`);
+      const k = state.kingdoms![id2];
+      const name = kingdomName(state, id2);
+      if (q === 1) return say({ ...state, general: g, kingdoms: { ...state.kingdoms!, [id2]: { ...k, mood: Math.min(100, k.mood + p.gets[1]) } } }, `King ${g.king} sends gifts to ${name}, but no more than that.`);
+      return say(
+        { ...state, general: { ...g, favour: clampFavour(g.favour + tempered(state, 2)) }, kingdoms: { ...state.kingdoms!, [id2]: { ...k, treaty: true, mood: Math.max(k.mood, 60) } } },
+        `A royal marriage! ${capital(name)} is our ally now: a treaty, and no war with them while it holds.`,
+      );
+    }
+  }
+  return state;
 }
 
 // ---- Independence: the Crown's armies, recognition, and a free people ----
@@ -2216,7 +2555,7 @@ export function kingdomArmy(state: GameState, id: KingdomId) {
   const A = KINGDOM_ARMY;
   const since = state.tick - (k?.met ?? state.eraStartTick ?? 0);
   const grown = Math.max(0, Math.min(1, since / A.growTicks));
-  return Math.max(3, Math.round((A.base + A.perEra * state.era) * TEMPERS[info.temper].army * (1 + A.ring * (info.ring - 1)) * (1 + A.grow * grown) * (1 - (k?.hurt ?? 0))));
+  return Math.max(3, Math.round((A.base + A.perEra * state.era) * TEMPERS[info.temper].army * (1 + A.ring * (info.ring - 1)) * (1 + A.grow * grown) * (1 - (k?.hurt ?? 0)) * generalThreat(state)));
 }
 export function kingdomDefense(state: GameState, id: KingdomId) {
   // Spies (General mode) find their weak points.
@@ -7115,7 +7454,9 @@ function updateRaids(state: GameState): GameState {
             RAID_KINDS[kind].size *
             (revenge ? KINGDOM_RAID.revengeSize : 1) *
             // A kingdom's army is as big as it keeps (a warlike people's is bigger).
-            (from_ ? TEMPERS[kingdomInfo(state, from_).temper].army : 1),
+            (from_ ? TEMPERS[kingdomInfo(state, from_).temper].army : 1) *
+            // General mode: every kingdom we take makes the rest arm harder.
+            generalThreat(state),
         ),
       ),
     );
@@ -7146,7 +7487,7 @@ function updateRaids(state: GameState): GameState {
       devNextRaid: undefined,
       strikeOffer: null,
       revenge: revenge ? null : state.revenge,
-      nextRaidTick: state.tick + Math.round((RAID_GAP.base + Math.floor(rand() * RAID_GAP.spread)) * gapFactor(state)),
+      nextRaidTick: state.tick + Math.round((RAID_GAP.base + Math.floor(rand() * RAID_GAP.spread)) * gapFactor(state) * (state.mode === "general" ? kingMood(state).raidGap : 1)),
       lastBigTick: state.tick,
       log: [
         ...seaNews,
@@ -8339,6 +8680,12 @@ function step(state: GameState, action: Action): GameState {
 
     case "kingWords":
       return withMeters(kingHears(state, action.text));
+
+    case "kingSentence":
+      return withMeters(kingSentence(state, action.kind));
+
+    case "petition":
+      return withMeters(petition(state, action.id, action.quality));
 
     case "buyArms": {
       const g = state.general;

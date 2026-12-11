@@ -371,6 +371,26 @@ export interface GameState {
     kindSince?: number;
     // He has threatened us (favour fell very low): told once until it recovers.
     threatened?: boolean;
+    // Rude or insulting words in a row (and when the last was), flattery
+    // lately, and how many times he has thrown us in the cells.
+    rudeRun?: number;
+    rudeAt?: number;
+    sweet?: number;
+    cells?: number;
+    // When the current order was given, how many orders we were late with
+    // (each next one is due sooner), and what we talked him into for it.
+    orderSince?: number;
+    late?: number;
+    extended?: boolean;
+    orderBonus?: number;
+    // When we last asked him for each thing in an audience (by petition id),
+    // our title at court (0: none), and the victories we've told him of.
+    petitioned?: Partial<Record<string, number>>;
+    title?: number;
+    told?: number;
+    // Something he didn't like just happened: shown on screen in his words
+    // (n counts up, so each one shows once).
+    rebuke?: { n: number; why: string; line: string; change: number };
   };
   // Independence: the old Crown's armies beaten, whether it has recognised
   // us, and when the city declared independence.

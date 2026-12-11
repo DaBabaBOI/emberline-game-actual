@@ -4,7 +4,7 @@
 // war council (buy an army, declare war, attack) and an audience with the
 // King. Independence: the three goals of a free people.
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { FREE, GENERAL, MERCS, formatYear } from "@/game/content";
 import {
   armsError,
@@ -47,6 +47,9 @@ import {
   studyError,
   archersOf,
   ridersOf,
+  orderDueIn,
+  orderReward,
+  titleName,
 } from "@/game/engine";
 import type { KingdomId, Resources } from "@/game/types";
 import type { IconId } from "@/game/sprites";
@@ -55,7 +58,6 @@ import { PixelIcon } from "@/components/civ/pixel-icon";
 import { useShot } from "./letterbox";
 import { cn } from "@/lib/utils";
 import { WeaponAgeBlock } from "./realms";
-import { MAX_KING_ASKS, kingGreeting, talkToKing, type KingLine } from "@/lib/king-talk";
 
 const COST_ICONS: Record<keyof Resources, IconId> = { wood: "log", stone: "rock", food: "meat", currency: "coin", knowledge: "bulb" };
 function Cost({ cost }: { cost: Partial<Resources> }) {
@@ -74,7 +76,7 @@ function Cost({ cost }: { cost: Partial<Resources> }) {
 // How hard a fight looks to our scouts.
 const looks = (odds: number) => (odds >= 85 ? "looks easy" : odds >= 60 ? "a fair fight" : odds >= 30 ? "hard" : "very hard");
 
-function FavourBar({ favour }: { favour: number }) {
+export function FavourBar({ favour }: { favour: number }) {
   const tone = favour >= 60 ? "bg-emerald-500" : favour >= 30 ? "bg-amber-400" : "bg-red-600";
   return (
     <div className="relative h-2.5 w-full border border-[#140e0a] bg-stone-300" title={`The King's favour: ${Math.round(favour)} of 100. At 0 you are dismissed.`}>
@@ -154,6 +156,8 @@ export function GeneralCard() {
   if (!g) return null;
   const order = generalOrder(state);
   const nextPay = Math.max(0, g.paidAt + GENERAL.payday - state.tick);
+  const due = orderDueIn(state);
+  const title = titleName(state);
   return (
     <div className="pixel-panel pointer-events-auto w-full p-2.5 text-xs" data-testid="general-card">
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -161,6 +165,7 @@ export function GeneralCard() {
           <PixelIcon name="crown" size={18} />
           King {g.king}
         </span>
+        {title && <span className="text-[10px] italic text-stone-600">{title}</span>}
         <span className="font-num text-[11px] text-stone-600" title="Battles won and lost for him">
           {g.won} won · {g.lost} lost
         </span>
@@ -169,7 +174,7 @@ export function GeneralCard() {
       <div className="mt-0.5 flex justify-between text-[10px] text-stone-600">
         <span>Favour {Math.round(g.favour)}/100</span>
         <span>
-          Pays {kingsPay(g.favour)} in {Math.ceil((nextPay * 1.5) / Math.max(1, state.speed || 1))}s
+          Pays {kingsPay(g.favour, state)} in {Math.ceil((nextPay * 1.5) / Math.max(1, state.speed || 1))}s
         </span>
       </div>
       {order && (
@@ -178,7 +183,18 @@ export function GeneralCard() {
             Order {g.order + 1}{g.order < GENERAL.orders.length ? `/${GENERAL.orders.length}` : ""}: {order.title}
           </div>
           <div className="text-[11px] italic text-stone-700">{order.text}</div>
-          {order.reward > 0 && <div className="text-[10px] text-amber-800">Reward: {order.reward} {coinName(state)}</div>}
+          <div className="flex justify-between gap-2 text-[10px]">
+            {order.reward > 0 && (
+              <span className="text-amber-800" title="More when the King is pleased with you (and if you talked him into more)">
+                Reward: {orderReward(state)} {coinName(state)}
+              </span>
+            )}
+            {due !== null && (
+              <span className={cn("font-num", due < 150 ? "font-semibold text-red-700" : "text-stone-600")} data-testid="order-due" title="Late, and the King is angry (and gives you less time for the next one)">
+                Due in {Math.ceil((due * 1.5) / Math.max(1, state.speed || 1))}s
+              </span>
+            )}
+          </div>
         </div>
       )}
       <div className="mt-2 grid grid-cols-2 gap-1.5">
@@ -280,7 +296,7 @@ export function WarCouncilPanel() {
             </div>
             <FavourBar favour={g.favour} />
             <div className="mt-0.5 text-[11px] text-stone-600">
-              King {g.king}&apos;s favour: {Math.round(g.favour)}/100. He pays {kingsPay(g.favour)} {coins} every {Math.round((GENERAL.payday * 1.5) / 60)} minutes or so
+              King {g.king}&apos;s favour: {Math.round(g.favour)}/100. He pays {kingsPay(g.favour, state)} {coins} every {Math.round((GENERAL.payday * 1.5) / 60)} minutes or so
             {g.favour < GENERAL.temper.nothing ? " (nothing at all: he is furious)" : g.favour < GENERAL.temper.stingy ? " (half: he is unhappy with you)" : ""}. At 0 he throws you in the dungeon.
             </div>
           </div>
@@ -502,122 +518,4 @@ export function WarStudiesPanel() {
   );
 }
 
-const KING_ASKS = [
-  { label: "How goes the war?", say: "Your Majesty, how do you think the war is going?" },
-  { label: "What should I do next?", say: "What would you have me do next, Your Majesty?" },
-  { label: "Boast of a victory", say: "Your Majesty, our soldiers fought bravely for you!" },
-];
-
-// An audience with the King (the game waits).
-export function KingTalk() {
-  const { state, dispatch, setPanel, setAsking } = useGame();
-  const [lines, setLines] = useState<KingLine[]>(() => [{ who: "king", text: kingGreeting(state) }]);
-  const [waiting, setWaiting] = useState(false);
-  const [draft, setDraft] = useState("");
-  const [offline, setOffline] = useState(false);
-  const [asks, setAsks] = useState(0);
-  const latest = useRef(state);
-  const scroller = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    latest.current = state;
-  });
-  useEffect(() => {
-    setAsking(true);
-    return () => setAsking(false);
-  }, [setAsking]);
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => e.key === "Escape" && setPanel(null);
-    window.addEventListener("keydown", key);
-    return () => window.removeEventListener("keydown", key);
-  }, [setPanel]);
-  useEffect(() => {
-    scroller.current?.scrollTo({ top: scroller.current.scrollHeight, behavior: "smooth" });
-  }, [lines, waiting]);
-  const g = state.general;
-  if (!g) return null;
-
-  const say = async (text: string) => {
-    if (waiting || !text) return;
-    const history = lines;
-    setLines((l) => [...l, { who: "general", text }]);
-    // What you say counts: insults anger him, respect and real victories please him.
-    dispatch({ type: "kingWords", text });
-    setWaiting(true);
-    const reply = await talkToKing(text, history, latest.current, asks);
-    if (!reply.offline) setAsks((n) => n + 1);
-    setOffline(reply.offline);
-    setLines((l) => [...l, { who: "king", text: reply.line }]);
-    setWaiting(false);
-  };
-
-  return (
-    <div className="pointer-events-auto fixed inset-0 z-[40] flex items-end justify-center bg-black/40 p-3 md:items-center" data-testid="king-talk">
-      <div className="pixel-panel flex max-h-[86vh] w-[min(94vw,480px)] flex-col p-4">
-        <div className="flex items-center gap-2">
-          <PixelIcon name="crown" size={36} />
-          <div className="min-w-0">
-            <div className="font-pixel text-lg font-semibold">King {g.king}</div>
-            <div className="w-40">
-              <FavourBar favour={g.favour} />
-            </div>
-          </div>
-          <button type="button" onClick={() => setPanel(null)} className="font-pixel ml-auto text-sm text-stone-600 underline" data-testid="king-bye">
-            Leave
-          </button>
-        </div>
-        <div ref={scroller} className="mt-3 flex min-h-[6rem] flex-col gap-1.5 overflow-y-auto pr-1" data-testid="king-lines" aria-live="polite">
-          {lines.map((l, i) => (
-            <p
-              key={i}
-              className={
-                l.who === "king"
-                  ? "max-w-[88%] self-start border-l-4 border-purple-500 bg-purple-50 px-2 py-1 text-sm text-[#2b2119]"
-                  : "max-w-[80%] self-end bg-[#4a3b2e] px-2 py-1 text-sm text-white"
-              }
-              data-who={l.who}
-            >
-              {l.text}
-            </p>
-          ))}
-          {waiting && (
-            <p className="self-start px-2 py-1 text-sm text-stone-500" data-testid="king-waiting">
-              <span className="talk-dots">The King considers</span>
-            </p>
-          )}
-        </div>
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {KING_ASKS.map((a) => (
-            <button key={a.label} type="button" disabled={waiting} onClick={() => void say(a.say)} className="pixel-btn bg-white px-2 py-1 text-xs hover:bg-amber-50 disabled:opacity-50">
-              {a.label}
-            </button>
-          ))}
-        </div>
-        <form
-          className="mt-2 flex gap-1.5"
-          onSubmit={(e) => {
-            e.preventDefault();
-            const text = draft.trim();
-            if (!text || waiting) return;
-            setDraft("");
-            void say(text);
-          }}
-        >
-          <input
-            value={draft}
-            onChange={(e) => setDraft(e.target.value.slice(0, 160))}
-            placeholder="Speak to the King..."
-            className="min-w-0 flex-1 border-2 border-[#2b2119] bg-white px-2 py-1 text-sm"
-            data-testid="king-input"
-          />
-          <button type="submit" disabled={waiting || !draft.trim()} className="pixel-btn font-pixel bg-amber-400 px-3 py-1 text-sm text-[#2b2119] disabled:opacity-50">
-            Say
-          </button>
-        </form>
-        <p className="mt-1 text-[10px] text-stone-500">
-          {offline && asks >= MAX_KING_ASKS ? "The King has heard enough for now; he answers in his usual way." : "Mind your words: insults anger him (and a furious King hangs traitors), respect pleases him a little, and only victories please him a lot."}
-        </p>
-      </div>
-    </div>
-  );
-}
 
