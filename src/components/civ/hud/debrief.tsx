@@ -76,6 +76,10 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
               : "Your story is complete"
         : state.lostTo === "dismissed"
           ? "Dismissed"
+        : state.lostTo === "dungeon"
+          ? "Thrown in the dungeon"
+        : state.lostTo === "treason"
+          ? "Executed for treason"
         : state.lostTo === "time"
           ? "Out of time"
         : state.lostTo === "unrest"
@@ -94,6 +98,10 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
         ? `${who} won King ${state.general?.king ?? ""}'s war in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won, ${state.general?.lost ?? 0} lost, and both kingdoms taken. You are his Lord Marshal now.`
       : d.kind === "final" && state.mode === "free"
         ? `${who} beat the Crown's armies, made a friend abroad and grew into a free, happy people of ${Math.floor(state.population)} by ${formatYear(d.year)}.`
+      : state.lostTo === "dungeon"
+        ? `King ${state.general?.king ?? ""} lost all patience with you in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won and ${state.general?.lost ?? 0} lost. He threw you in the dungeon, and a new general has taken your place.`
+      : state.lostTo === "treason"
+        ? `You spoke against King ${state.general?.king ?? ""} when he was already sick of you. In ${formatYear(d.year)} he had you executed for treason, and a new general has taken your place.`
       : state.lostTo === "dismissed"
         ? `King ${state.general?.king ?? ""} ran out of patience with you in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won and ${state.general?.lost ?? 0} lost. Another general will finish his war.`
       : d.kind === "final" && state.mode === "last"
@@ -121,7 +129,7 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
               d.kind === "loss"
                 ? state.lostTo === "unrest"
                   ? "sad"
-                  : state.lostTo === "dismissed"
+                  : state.lostTo === "dismissed" || state.lostTo === "dungeon"
                     ? "crown"
                   : state.lostTo === "conquest"
                     ? "shield"

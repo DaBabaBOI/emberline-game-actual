@@ -5,7 +5,7 @@
 // King. Independence: the three goals of a free people.
 
 import { useEffect, useRef, useState } from "react";
-import { FREE, GENERAL, MERCS, TRADE, formatYear } from "@/game/content";
+import { FREE, GENERAL, MERCS, formatYear } from "@/game/content";
 import {
   armsError,
   siegeCost,
@@ -43,7 +43,8 @@ import {
   warshipError,
   warshipName,
   warshipsOf,
-  tradeOffer,
+  studied,
+  studyError,
   archersOf,
   ridersOf,
 } from "@/game/engine";
@@ -107,7 +108,7 @@ export function ModeIntro() {
             </p>
             <ol className="font-pixel mt-3 flex flex-col gap-1 text-sm">
               <li>
-                <span className="font-bold text-amber-700">1.</span> Spend his {coinName(state)} in the <b>War council</b>: train soldiers and drill them, arm them at the smithy, build warships and siege engines. Soldiers want wages each payday.
+                <span className="font-bold text-amber-700">1.</span> Spend his {coinName(state)} in the <b>War council</b>: train soldiers and drill them, arm them at the smithy, build warships and siege engines. Soldiers want wages each payday. Learn the arts of war in <b>War studies</b>.
               </li>
               <li>
                 <span className="font-bold text-amber-700">2.</span> Follow his orders, one at a time. Each pays a reward.
@@ -117,7 +118,7 @@ export function ModeIntro() {
               </li>
             </ol>
             <p className="mt-2 text-xs text-stone-600">
-              Victories please him and he pays more. Defeats and sitting idle anger him: if his favour falls to nothing, you are dismissed. You can talk to him any time.
+              Victories please him and he pays more. Defeats, sitting idle and rude words anger him: an unhappy King pays half, a furious one pays nothing, and at no favour at all he throws you in the dungeon. Insult him when he already hates you and he has you executed. You can talk to him any time.
             </p>
           </>
         ) : (
@@ -254,7 +255,6 @@ export function WarCouncilPanel() {
   const party = raidParty(state);
   const kingdoms = Object.keys(state.kingdoms ?? {}) as KingdomId[];
   const ask = askKingError(state);
-  const tradeError = state.resources.currency < TRADE.lot ? "Not enough to pay for it" : null;
   return (
     <div className="pointer-events-auto absolute inset-0 z-[27] flex items-center justify-center bg-black/35" data-testid="war-council">
       <div className="pixel-panel max-h-[90vh] w-[min(96vw,720px)] overflow-y-auto p-4 text-xs md:text-sm">
@@ -276,7 +276,8 @@ export function WarCouncilPanel() {
             </div>
             <FavourBar favour={g.favour} />
             <div className="mt-0.5 text-[11px] text-stone-600">
-              King {g.king}&apos;s favour: {Math.round(g.favour)}/100. He pays {kingsPay(g.favour)} {coins} every {Math.round((GENERAL.payday * 1.5) / 60)} minutes or so.
+              King {g.king}&apos;s favour: {Math.round(g.favour)}/100. He pays {kingsPay(g.favour)} {coins} every {Math.round((GENERAL.payday * 1.5) / 60)} minutes or so
+            {g.favour < GENERAL.temper.nothing ? " (nothing at all: he is furious)" : g.favour < GENERAL.temper.stingy ? " (half: he is unhappy with you)" : ""}. At 0 he throws you in the dungeon.
             </div>
           </div>
           <button
@@ -372,15 +373,12 @@ export function WarCouncilPanel() {
           <Buy label={`Build a ${warshipName(state).toLowerCase()}`} detail="Sinks raiders at sea, and sails with our attacks" cost={warshipCost(state)} error={warshipError(state)} onClick={() => dispatch({ type: "buildWarship" })} testId="buy-warship" />
           <Buy
             label="Build a siege engine"
-            detail={`+${Math.round(GENERAL.siege.boost * 100)}% at their walls in the next conquest (used up)`}
+            detail={`+${Math.round(GENERAL.siege.boost * (studied(state, "siegecraft") ? 1.5 : 1) * 100)}% at their walls in the next conquest (used up)`}
             cost={siegeCost(state)}
             error={siegeError(state)}
             onClick={() => dispatch({ type: "buySiege" })}
             testId="buy-siege"
           />
-          {(["food", "wood", "stone"] as const).map((r) => (
-            <Buy key={r} label={`Buy ${tradeOffer(state, r)} ${r}`} detail="From the traders (the price rises as you buy)" cost={{ currency: TRADE.lot }} error={tradeError} onClick={() => dispatch({ type: "trade", get: r })} testId={`buy-${r}`} />
-          ))}
         </div>
 
         <h4 className="font-pixel mb-1 font-semibold">War</h4>
@@ -456,6 +454,49 @@ export function WarCouncilPanel() {
   );
 }
 
+// General mode's own advancements: war studies, paid from the war chest.
+export function WarStudiesPanel() {
+  const { state, dispatch, setPanel } = useGame();
+  const g = state.general;
+  if (!g) return null;
+  const coins = coinName(state);
+  return (
+    <div className="pointer-events-auto absolute inset-0 z-[27] flex items-center justify-center bg-black/35" data-testid="war-studies">
+      <div className="pixel-panel max-h-[90vh] w-[min(96vw,620px)] overflow-y-auto p-4 text-xs md:text-sm">
+        <div className="mb-2 flex items-center justify-between">
+          <h3 className="font-pixel flex items-center gap-2 text-lg font-bold">
+            <PixelIcon name="sword" size={22} />
+            War studies
+          </h3>
+          <button type="button" onClick={() => setPanel(null)} className="font-pixel text-sm underline" data-testid="war-studies-close">
+            Close
+          </button>
+        </div>
+        <p className="mb-2 text-[11px] text-stone-600">
+          The King&apos;s scholars study only war for you. Each study is paid once from the war chest ({Math.floor(state.resources.currency)} {coins}) and lasts the whole war.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {GENERAL.studies.map((x) => {
+            const done = !!g.studied?.includes(x.id);
+            const err = studyError(state, x.id);
+            return (
+              <Buy
+                key={x.id}
+                label={done ? `${x.name} (done)` : x.name}
+                detail={x.detail}
+                cost={done ? {} : { currency: x.cost }}
+                error={done ? null : err}
+                onClick={() => !done && dispatch({ type: "study", id: x.id })}
+                testId={`study-${x.id}`}
+              />
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 const KING_ASKS = [
   { label: "How goes the war?", say: "Your Majesty, how do you think the war is going?" },
   { label: "What should I do next?", say: "What would you have me do next, Your Majesty?" },
@@ -464,7 +505,7 @@ const KING_ASKS = [
 
 // An audience with the King (the game waits).
 export function KingTalk() {
-  const { state, setPanel, setAsking } = useGame();
+  const { state, dispatch, setPanel, setAsking } = useGame();
   const [lines, setLines] = useState<KingLine[]>(() => [{ who: "king", text: kingGreeting(state) }]);
   const [waiting, setWaiting] = useState(false);
   const [draft, setDraft] = useState("");
@@ -494,6 +535,8 @@ export function KingTalk() {
     if (waiting || !text) return;
     const history = lines;
     setLines((l) => [...l, { who: "general", text }]);
+    // What you say counts: insults anger him, respect and real victories please him.
+    dispatch({ type: "kingWords", text });
     setWaiting(true);
     const reply = await talkToKing(text, history, latest.current, asks);
     if (!reply.offline) setAsks((n) => n + 1);
@@ -566,7 +609,7 @@ export function KingTalk() {
           </button>
         </form>
         <p className="mt-1 text-[10px] text-stone-500">
-          {offline && asks >= MAX_KING_ASKS ? "The King has heard enough for now; he answers in his usual way." : "Words won't buy you gold: ask his treasurer in the war council."}
+          {offline && asks >= MAX_KING_ASKS ? "The King has heard enough for now; he answers in his usual way." : "Mind your words: insults anger him (and a furious King hangs traitors), respect pleases him a little, and only victories please him a lot."}
         </p>
       </div>
     </div>

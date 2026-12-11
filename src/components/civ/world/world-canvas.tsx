@@ -1027,6 +1027,7 @@ export function WorldCanvas() {
       <Spotlight tiles={state.tiles} />
       <LeaderRig
           leaderMode={!!state.leader}
+          noWalk={state.mode === "general"}
           tiles={state.tiles}
           home={home}
           active={fpActive}

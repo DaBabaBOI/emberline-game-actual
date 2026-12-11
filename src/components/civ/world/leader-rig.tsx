@@ -58,6 +58,7 @@ export function LeaderRig({
   quarry = false,
   hungry = false,
   rumour = false,
+  noWalk = false,
 }: {
   // Leader mode (started as the chief): Tab switches views, and the chief always stands on the map.
   leaderMode?: boolean;
@@ -83,6 +84,8 @@ export function LeaderRig({
   // What the band talks about: hunger, rumours of land.
   hungry?: boolean;
   rumour?: boolean;
+  // General mode: the General commands from the map and doesn't walk the town.
+  noWalk?: boolean;
 }) {
   const { gl } = useThree();
   // Whether the first-person lens is on, and the map's lens to put back.
@@ -194,6 +197,7 @@ export function LeaderRig({
       if ((e.key === "Tab" && leaderMode) || (e.key.toLowerCase() === "v" && !e.ctrlKey && !e.metaKey && !e.altKey)) {
         e.preventDefault();
         if (document.pointerLockElement) document.exitPointerLock();
+        if (noWalk && leaderSnapshot().view !== "fp") return;
         setLeaderView(leaderSnapshot().view === "fp" ? "map" : "fp");
         return;
       }
@@ -320,7 +324,7 @@ export function LeaderRig({
       gl.domElement.removeEventListener("mousedown", click);
       document.removeEventListener("pointerlockchange", lock);
     };
-  }, [active, gl, leaderMode]);
+  }, [active, gl, leaderMode, noWalk]);
 
   // Walk, look, and see what's within reach.
   useFrame((three, delta) => {

@@ -5,7 +5,7 @@ import { setPlanMode, usePlanMode } from "@/components/civ/world/plan-mode";
 import { LEVELS, hasEconomy } from "@/game/economy";
 import { setLeaderView } from "@/components/civ/world/leader";
 import { useRef, useState, type ReactNode } from "react";
-import { BUILDINGS, CANOE, ERAS, LAST, MERCS, SPACE, TRADE, LOW_WOOD_AFTER_BUY, PLANT_COST, TRAIN_COST, TREE_BY_ID, TUTORIAL, WARFARE_LEVELS, WARRIORS_PER_CAMP } from "@/game/content";
+import { BUILDINGS, CANOE, ERAS, GENERAL, LAST, MERCS, SPACE, TRADE, LOW_WOOD_AFTER_BUY, PLANT_COST, TRAIN_COST, TREE_BY_ID, TUTORIAL, WARFARE_LEVELS, WARRIORS_PER_CAMP } from "@/game/content";
 import {
   archersOf,
   mercCost,
@@ -58,6 +58,7 @@ import {
   warriorCap,
   newResearch,
   launchError,
+  studyError,
 } from "@/game/engine";
 import type { Resources } from "@/game/types";
 import type { IconId } from "@/game/sprites";
@@ -277,6 +278,9 @@ export function BottomBar() {
   const net = prod.food - consumption(state) - foodSpoiling(state);
   // Build to Last keeps the bar short: no Stone Age buildings, no army, scouts or ships.
   const last = state.mode === "last";
+  // General mode shows only the war: no town tools, stores or land.
+  const war = state.mode === "general";
+  const canStudy = war ? GENERAL.studies.filter((x) => !studyError(state, x.id)).length : 0;
   // Only what can be built now: locked ones appear once researched (the
   // tutorial's own locks still show, so the steps make sense).
   const eraBuildings = BUILDINGS.filter(
@@ -359,7 +363,7 @@ export function BottomBar() {
           compact ? "gap-1 p-1 md:gap-2" : "gap-2 p-1.5 md:gap-3 md:p-2",
         )}
       >
-        <div className={cn("flex-col justify-center gap-0.5 border-r-2 border-white/10 pr-3 text-[11px] text-white/85", compact || last ? "hidden" : "hidden md:flex")}>
+        <div className={cn("flex-col justify-center gap-0.5 border-r-2 border-white/10 pr-3 text-[11px] text-white/85", compact || last || war ? "hidden" : "hidden md:flex")}>
           <Stat icon="hut" title="Housing">
             {Math.floor(state.population)}/{housingCapacity(state)}
           </Stat>
@@ -475,17 +479,17 @@ export function BottomBar() {
         </div>
 
         <div className="flex shrink-0 gap-1.5 overflow-x-auto border-t-2 border-white/10 pt-1.5 md:overflow-visible md:border-l-2 md:border-t-0 md:pl-3 md:pt-0">
-          <ToolButton
+          {!war && <ToolButton
             guide="tool-sell"
             icon="coin"
             label="Sell"
             onClick={() => setSelected(selected === DEMOLISH_TOOL ? null : DEMOLISH_TOOL)}
             title="Sell a building to make room (half its cost back), or clear an empty forest back to grassland for its wood."
             tone={selected === DEMOLISH_TOOL ? "bg-amber-400 text-[#2b2119]" : "bg-[#4a3b2e] hover:bg-[#5c4a3a]"}
-          />
-          <TradeButton />
+          />}
+          {!war && <TradeButton />}
           {/* Plan mode: lay out blueprints, built by themselves as the resources come in. */}
-          {!inTutorial && (
+          {!inTutorial && !war && (
             <ToolButton
               guide="tool-plan"
               icon="scroll"
@@ -526,7 +530,7 @@ export function BottomBar() {
             />
           )}
           {/* Walk the island yourself, in first person (V). */}
-          {!inTutorial && !state.leader && (
+          {!inTutorial && !state.leader && !war && (
             <ToolButton
               guide="tool-walk"
               icon="person"
@@ -537,7 +541,7 @@ export function BottomBar() {
             />
           )}
           {/* Clearing whole patches of forest into open land. */}
-          {!inTutorial && (
+          {!inTutorial && !war && (
             <ToolButton
               guide="tool-clear"
               icon="axe"
@@ -548,7 +552,7 @@ export function BottomBar() {
             />
           )}
           {/* Planting saplings comes with Early Farming. */}
-          {state.researched.includes("early-farming") && (
+          {state.researched.includes("early-farming") && !war && (
             <ToolButton
               guide="tool-plant"
               locked={tutorialLocked(state, "plant")}
@@ -563,10 +567,10 @@ export function BottomBar() {
             </ToolButton>
           )}
           {!last && <ArmyButton />}
-          {!last && state.researched.includes("barter-roads") && <CaravanButton />}
-          {!last && (countBuildings(state).dock ?? 0) > 0 && <CanoeButton />}
-          {!last && state.researched.includes("navigation") && <ShipButton />}
-          {hasEconomy(state) && state.income && (
+          {!last && !war && state.researched.includes("barter-roads") && <CaravanButton />}
+          {!last && !war && (countBuildings(state).dock ?? 0) > 0 && <CanoeButton />}
+          {!last && !war && state.researched.includes("navigation") && <ShipButton />}
+          {hasEconomy(state) && state.income && !war && (
             <ToolButton
               guide="tool-economy"
               icon="scales"
@@ -585,7 +589,7 @@ export function BottomBar() {
               </span>
             </ToolButton>
           )}
-          {state.council && (
+          {state.council && !war && (
             <ToolButton
               guide="tool-council"
               icon="dove"
@@ -607,7 +611,7 @@ export function BottomBar() {
               tone="bg-purple-800 hover:bg-purple-700"
             />
           )}
-          {!last && <ToolButton
+          {!last && !war && <ToolButton
             guide="tool-scout"
             locked={tutorialLocked(state, "scout")}
             icon="spyglass"
@@ -626,7 +630,17 @@ export function BottomBar() {
               <Cost cost={scoutCost(state)} bad={!canAfford(state, scoutCost(state))} tight={tight(scoutCost(state))} />
             )}
           </ToolButton>}
-          <ToolButton
+          {war ? (
+            <ToolButton
+              guide="tool-studies"
+              icon="star"
+              label="War studies"
+              onClick={() => setPanel("studies")}
+              badge={canStudy ? String(canStudy) : undefined}
+              title="Learn the arts of war: drillmasters, supply trains, siege craft, spies, gunpowder and more, paid from the war chest"
+              tone="bg-emerald-700 hover:bg-emerald-600"
+            />
+          ) : <ToolButton
             guide="tool-advancements"
             locked={tutorialLocked(state, "advancements")}
             icon="star"
@@ -641,8 +655,8 @@ export function BottomBar() {
                 : "Research new technology and see your goals"
             }
             tone="bg-emerald-700 hover:bg-emerald-600"
-          />
-          {(countBuildings(state).launchsite ?? 0) > 0 && (
+          />}
+          {(countBuildings(state).launchsite ?? 0) > 0 && !war && (
             <ToolButton
               guide="tool-space"
               icon="rocket"
