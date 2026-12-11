@@ -70,7 +70,7 @@ export function GameProvider({
   // ...and while Elder Ama thinks about a question.
   // ...and while the player commands a battle.
   // ...and while we decide how to greet a new people, or what to do at old ruins.
-  const paused = !!state.debrief || !!state.cutscene || asking || (!!state.nameEgg && !state.nameEgg.seen) || commanding(state) || !!state.assault || !!state.contact || !!state.ruinsSearch;
+  const paused = !!state.debrief || !!state.cutscene || asking || (!!state.nameEgg && !state.nameEgg.seen) || commanding(state) || !!state.assault || !!state.contact || !!state.ruinsSearch || !!state.ageNews;
 
   // First-time mode starts with a slower clock (tickSeconds).
   const perTick = tickSeconds(state);

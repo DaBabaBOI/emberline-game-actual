@@ -454,3 +454,32 @@ export function growWorld(tiles: Tile[], world: World): { tiles: Tile[]; chunks:
 // The id a tribe's kingdom goes by.
 export const kingdomIdOf = (island: number) => `isle${island}`;
 export const islandOfKingdom = (id: string) => (id.startsWith("isle") ? Number(id.slice(4)) : null);
+
+// ---- Far realms ----
+// Kingdoms beyond the edge of the map, known by name and by their armies:
+// an endless list, the n-th always the same for a game's seed. Better ships
+// and guns (the weapon ages) find more of them, each further out.
+
+const REALM_FORMS = ["the Kingdom of {}", "the {} Empire", "the {} Khanate", "the Free Cities of {}", "the {} Sultanate", "the {} Dominion", "the Princes of {}", "the {} League"];
+const REALM_LANDS = ["over the western sea", "past the storm capes", "beyond the ice straits", "across the spice sea", "behind the red cliffs", "past the whale roads", "beyond the burning sands", "over the far horizon"];
+
+export interface FarRealm {
+  name: string;
+  land: string;
+  temper: Temper;
+  sail: string;
+  stripe: string;
+  tunic: string;
+}
+
+export const farRealmId = (n: number) => `far${n}`;
+export const farRealmIndex = (id: string) => (/^far\d+$/.test(id) ? Number(id.slice(3)) : null);
+
+export function farRealm(seed: number, n: number): FarRealm {
+  const r = cellRandom(seed, n, -7777, 91);
+  const pick = <T,>(list: T[]) => list[Math.floor(r() * list.length)];
+  const root = nameRoot(r);
+  // The first few known are a mix (never all warlike).
+  const temper = n < 4 ? (["traders", "proud", "peaceful", "warlike"] as Temper[])[n] : pick(TEMPERS);
+  return { name: pick(REALM_FORMS).replace("{}", root), land: pick(REALM_LANDS), temper, ...pick(LOOKS) };
+}

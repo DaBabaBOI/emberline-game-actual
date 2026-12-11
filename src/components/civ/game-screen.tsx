@@ -30,6 +30,7 @@ import { GameAudio } from "./hud/game-audio";
 import { setMusicScene, unlockAudio } from "@/lib/audio";
 import { KingdomsPanel, LandmarkPicker } from "./hud/medieval";
 import { KingTalk, ModeIntro, WarCouncilPanel, WarStudiesPanel } from "./hud/general";
+import { AgeCard } from "./hud/realms";
 import { SpacePanel } from "./hud/future";
 import { EconomyPanel } from "./hud/economy";
 import { CouncilPanel, CouncilVote } from "./hud/council";
@@ -162,6 +163,7 @@ function Hud({ onRestart, match }: { onRestart: () => void; match: Match | null 
       <FinalEnding />
       <CommandBattle />
       <NameEggCard />
+      <AgeCard />
       <LeaderHud />
       <Letterbox />
       <BattleCamera />

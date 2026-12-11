@@ -1036,3 +1036,25 @@ button {
 @keyframes down-fade { 0% { opacity: 1; } 75% { opacity: 0.9; } 100% { opacity: 0; } }
 .down-fade { background: #000; animation: down-fade 8s ease-in forwards; }
 @media (prefers-reduced-motion: reduce) { .hurt-flash { animation-duration: 0.3s; } }
+
+/* A new weapon age (hud/realms.tsx): the card rises, the title glows, and the
+   realms our ships found come in one by one. */
+@keyframes age-card-in {
+  from { opacity: 0; transform: translateY(24px) scale(0.94); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes age-title-glow {
+  0% { opacity: 0; letter-spacing: 0.4em; text-shadow: 0 0 0 transparent; }
+  60% { opacity: 1; text-shadow: 0 0 18px rgba(251, 191, 36, 0.9); }
+  100% { opacity: 1; letter-spacing: normal; text-shadow: 0 0 8px rgba(251, 191, 36, 0.45); }
+}
+@keyframes age-realm-in {
+  from { opacity: 0; transform: translateX(-12px); }
+  to { opacity: 1; transform: none; }
+}
+.age-card { animation: age-card-in 0.6s ease-out both; }
+.age-title { animation: age-title-glow 1.4s ease-out both; }
+.age-realm { animation: age-realm-in 0.5s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .age-card, .age-title, .age-realm { animation: none; }
+}
