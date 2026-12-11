@@ -636,7 +636,7 @@ function crickets(at: number) {
 }
 
 // ---- Sound effects --------------------------------------------------------------------
-export type Sfx = "build" | "discover" | "era" | "raid" | "battle" | "event" | "click" | "step" | "footstep" | "win" | "lose" | "sell" | "firework" | "ama" | "hurt" | "clash" | "arrow" | "shout";
+export type Sfx = "build" | "discover" | "era" | "raid" | "battle" | "event" | "click" | "step" | "footstep" | "win" | "lose" | "sell" | "firework" | "ama" | "hurt" | "clash" | "arrow" | "shout" | "swell" | "boom" | "triumph" | "dirge";
 
 export function playSfx(kind: Sfx) {
   if (!engine) return;
@@ -718,6 +718,66 @@ export function playSfx(kind: Sfx) {
       // A soft bell.
       tone(out, midi(67), at, 0.2, { type: "sine", attack: 0.004, release: 2.2, gain: 0.07, harmonic: 0.6, reverb: 0.6 });
       tone(out, midi(74), at + 0.02, 0.2, { type: "sine", attack: 0.004, release: 2.0, gain: 0.035, reverb: 0.6 });
+      break;
+    case "swell": {
+      // A film's opening: a low drone and a cymbal rising together, drums
+      // rolling under them, then a full chord as the title lands.
+      const src = ctx.createBufferSource();
+      src.buffer = engine.noise;
+      const bp = ctx.createBiquadFilter();
+      bp.type = "bandpass";
+      bp.frequency.setValueAtTime(900, at);
+      bp.frequency.exponentialRampToValueAtTime(6000, at + 2.2);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at);
+      g.gain.exponentialRampToValueAtTime(0.09, at + 2.2);
+      g.gain.exponentialRampToValueAtTime(0.001, at + 3.6);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(out);
+      const send = ctx.createGain();
+      send.gain.value = 0.6;
+      g.connect(send);
+      send.connect(engine.reverb);
+      src.start(at, Math.random());
+      src.stop(at + 3.7);
+      [33, 40].forEach((n) => tone(out, midi(n), at, 2.1, { type: "sawtooth", attack: 2.0, release: 1.4, gain: 0.03, vibrato: 3, reverb: 0.6 }));
+      for (let i = 0; i < 12; i++) drum(out, at + 0.9 + i * 0.11, 0.12 + i * 0.03, 0.55);
+      [45, 52, 57, 60, 64].forEach((n) => tone(out, midi(n), at + 2.25, 1.1, { type: "sawtooth", attack: 0.03, release: 2.2, gain: 0.03, harmonic: 0.3, reverb: 0.8 }));
+      drum(out, at + 2.25, 1, 0.5);
+      break;
+    }
+    case "boom": {
+      // A big moment in slow motion: a deep blow that rings in the hall.
+      const osc = ctx.createOscillator();
+      const env = ctx.createGain();
+      osc.frequency.setValueAtTime(90, at);
+      osc.frequency.exponentialRampToValueAtTime(28, at + 1.2);
+      env.gain.setValueAtTime(0.0001, at);
+      env.gain.exponentialRampToValueAtTime(0.4, at + 0.02);
+      env.gain.exponentialRampToValueAtTime(0.001, at + 1.6);
+      osc.connect(env);
+      env.connect(out);
+      const send = ctx.createGain();
+      send.gain.value = 0.5;
+      env.connect(send);
+      send.connect(engine.reverb);
+      osc.start(at);
+      osc.stop(at + 1.7);
+      tone(out, midi(38), at, 0.6, { type: "triangle", attack: 0.01, release: 2.4, gain: 0.05, reverb: 0.8 });
+      break;
+    }
+    case "triumph":
+      // Victory, as the film ends: horns climb, then the whole band.
+      [55, 60, 64, 67].forEach((n, i) => tone(out, midi(n), at + i * 0.2, 0.25, { type: "sawtooth", attack: 0.02, release: 0.6, gain: 0.035, reverb: 0.6 }));
+      [48, 60, 64, 67, 72, 76].forEach((n) => tone(out, midi(n), at + 0.85, 1.6, { type: "sawtooth", attack: 0.06, release: 2.4, gain: 0.03, harmonic: 0.3, reverb: 0.8 }));
+      [0.85, 1.05, 1.25].forEach((d) => drum(out, at + d, 0.9, 0.6));
+      break;
+    case "dirge":
+      // Defeat: a slow fall in a minor key over a far drum.
+      [57, 55, 53, 52].forEach((n, i) => tone(out, midi(n), at + i * 0.55, 0.5, { type: "sawtooth", attack: 0.1, release: 1.6, gain: 0.03, vibrato: 2, reverb: 0.8 }));
+      [45, 48, 52].forEach((n) => tone(out, midi(n), at + 2.2, 1.8, { type: "triangle", attack: 0.2, release: 3, gain: 0.04, reverb: 0.9 }));
+      [0, 1.1, 2.2].forEach((d) => drum(out, at + d, 0.6, 0.45));
       break;
     case "win":
       [60, 64, 67, 72, 76].forEach((n, i) => tone(out, midi(n), at + i * 0.12, 0.6, { type: "triangle", attack: 0.01, release: 1.8, gain: 0.05, harmonic: 0.4, reverb: 0.7 }));
