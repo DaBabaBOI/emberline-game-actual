@@ -30,7 +30,7 @@ import { HintPanel } from "./hud/hints";
 import { GameAudio } from "./hud/game-audio";
 import { setMusicScene, unlockAudio } from "@/lib/audio";
 import { KingdomsPanel, LandmarkPicker } from "./hud/medieval";
-import { KingTalk, ModeIntro, WarCouncilPanel } from "./hud/general";
+import { KingTalk, ModeIntro, WarCouncilPanel, WarStudiesPanel } from "./hud/general";
 import { SpacePanel } from "./hud/future";
 import { EconomyPanel } from "./hud/economy";
 import { CouncilPanel, CouncilVote } from "./hud/council";
@@ -130,8 +130,9 @@ function Hud({ onRestart, match }: { onRestart: () => void; match: Match | null 
               <GoalLine />
             </>
           )}
-          {/* 7. Elder Ama's tips (a speedrun goes without her). */}
-          {!state.speedrun && (
+          {/* 7. Elder Ama's tips (a speedrun goes without her, and so does the
+              General: the town is the King's business). */}
+          {!state.speedrun && state.mode !== "general" && (
             <div className="relative z-[26] flex flex-col gap-2 empty:hidden">
               <HintPanel />
               <AskAma />
@@ -150,7 +151,8 @@ function Hud({ onRestart, match }: { onRestart: () => void; match: Match | null 
         {panel === "economy" && <EconomyPanel />}
         {panel === "council" && <CouncilPanel />}
         {panel === "war" && <WarCouncilPanel />}
-        {panel === "king" && <KingTalk />}
+        {panel === "king" && !state.debrief && <KingTalk />}
+        {panel === "studies" && <WarStudiesPanel />}
         <GuideOverlay />
         <EventModal />
         <CouncilVote />

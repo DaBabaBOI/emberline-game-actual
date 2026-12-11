@@ -334,7 +334,7 @@ export interface GameState {
   version: number;
   phase: "playing" | "gameover";
   // Why the game ended: everyone starved, or everyone got so sad they left.
-  lostTo: "famine" | "unrest" | "conquest" | "collapse" | "behind" | "plague" | "time" | "dismissed" | null;
+  lostTo: "famine" | "unrest" | "conquest" | "collapse" | "behind" | "plague" | "time" | "dismissed" | "dungeon" | "treason" | null;
   seed: number;
   culture: CultureId;
   difficulty: DifficultyId;
@@ -364,6 +364,13 @@ export interface GameState {
     drill?: number;
     drilledAt?: number;
     arms?: string[];
+    // War studies done, and the favour the King has given for kind words
+    // lately (and since when).
+    studied?: string[];
+    kindWords?: number;
+    kindSince?: number;
+    // He has threatened us (favour fell very low): told once until it recovers.
+    threatened?: boolean;
   };
   // Independence: the old Crown's armies beaten, whether it has recognised
   // us, and when the city declared independence.

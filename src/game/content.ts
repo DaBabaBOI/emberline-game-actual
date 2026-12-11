@@ -4521,6 +4521,28 @@ export const GENERAL = {
   // heart (drill) and some desert.
   // What a unit of each good costs in coin, for the war's costs (see warCost).
   coinFor: { food: 2, wood: 2, stone: 3, knowledge: 4 },
+  // War studies: General mode's own advancements, paid from the war chest
+  // (the town's advancements are the King's business).
+  studies: [
+    { id: "drillmasters", name: "Drillmasters", detail: "Old sergeants run the drills: drill and victories train half as much again", cost: 180 },
+    { id: "supply", name: "Supply trains", detail: "Wagons and depots: soldiers' wages cost 40% less", cost: 200 },
+    { id: "barracks", name: "Barracks", detail: "Bunks for more: War Camps and castles hold half as many soldiers again", cost: 240 },
+    { id: "heralds", name: "Royal heralds", detail: "They sing your victories at court: the King is half as pleased again by each win", cost: 220 },
+    { id: "surgeons", name: "Field surgeons", detail: "A third fewer of ours die in our raids and conquests", cost: 260, needs: "supply" },
+    { id: "siegecraft", name: "Siege craft", detail: "Siege engines hit half as hard again, and you can have 6", cost: 260 },
+    { id: "spies", name: "Spies", detail: "We know their weak points: their armies fight 12% weaker when we attack", cost: 300, needs: "heralds" },
+    { id: "navy", name: "Naval doctrine", detail: "Warships fight twice as hard in our raids and conquests", cost: 280 },
+    { id: "tactics", name: "Battle tactics", detail: "Flanks, reserves and signals: the whole army +10% stronger", cost: 320, needs: "drillmasters" },
+    { id: "gunpowder", name: "Gunpowder", detail: "Handguns and cannon: the whole army +25% stronger", cost: 750, needs: "tactics" },
+  ] as { id: string; name: string; detail: string; cost: number; needs?: string }[],
+  // The King's temper: below `stingy` favour he pays half, below `nothing` he
+  // pays nothing, below `threat` he threatens you. At 0 he has you thrown in
+  // the dungeon; insult him below `treason` and he has you arrested on the spot.
+  temper: { stingy: 30, nothing: 12, threat: 15, treason: 20 },
+  // What your words in an audience do to his favour (at most `most` up a day).
+  words: { insult: -12, rude: -4, respect: 1.5, boast: 2, emptyBoast: -3, most: 4, every: 300 },
+  // What raiders who beat us take from the war chest (the town is the King's).
+  plunder: 0.15,
   upkeep: { perSoldier: 3, unpaidDrill: 20, desert: 0.12 },
   // The armoury: lasting upgrades for the whole army, made at a Smithy.
   // `strength`: how much stronger; `nerve`: how much steadier (less breaks).

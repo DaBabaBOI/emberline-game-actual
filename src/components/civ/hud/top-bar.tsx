@@ -1,9 +1,9 @@
 "use client";
 
 import { HOME } from "@/lib/home";
-import { CARBON, ERAS, KARDASHEV, SETTLERS, XP, chiefTitle, formatYear, xpToReach } from "@/game/content";
+import { CARBON, ERAS, GENERAL, KARDASHEV, SETTLERS, XP, chiefTitle, formatYear, xpToReach } from "@/game/content";
 import { useGame } from "@/components/civ/game-provider";
-import { cleanPower, kardashev, nextEraPopulation, nextYear, powerCover, powerDemand, powerSupply, settlersAffordable, settlersCost, settlersReady, warming, warnings } from "@/game/engine";
+import { cleanPower, drillName, kardashev, nextEraPopulation, nextYear, powerCover, powerDemand, powerSupply, settlersAffordable, settlersCost, settlersReady, warming, warnings } from "@/game/engine";
 import { realCalendar } from "@/game/calendar";
 import type { GameState } from "@/game/types";
 import { cn } from "@/lib/utils";
@@ -206,6 +206,8 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
   const r = state.resources;
   const low = new Set(warnings(state).map((w) => w.id));
   const [knowHelp, setKnowHelp] = useState(false);
+  // General mode shows only the war: the war chest, the army and the King.
+  const war = state.mode === "general";
 
   return (
     // Above the tutorial's dimmed overlay (z-25) so speed and Menu always work,
@@ -235,16 +237,16 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
         </div>
         {/* The stores: their own row below 1024 px. */}
         <div className="order-6 flex w-full flex-wrap items-center justify-center gap-x-1 gap-y-1 min-[380px]:gap-x-1.5 sm:gap-x-2.5 lg:contents">
-          {state.mode !== "last" && <ChiefXp state={state} />}
+          {state.mode !== "last" && !war && <ChiefXp state={state} />}
           <span className="hidden h-6 w-px bg-white/20 lg:block" />
-          <CrowdChip
+          {!war && <CrowdChip
             icon="person"
             count={Math.floor(state.population)}
             figures={figureCounts(state.population, state.soldiers).villagers}
             group="people"
             noun="people"
             controls={(close) => <PopulationControl close={close} />}
-          />
+          />}
           <Chip icon="coin" value={Math.floor(r.currency).toLocaleString()} title={era.currency} />
           {state.mode !== "last" && (
             <CrowdChip
@@ -255,6 +257,18 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
               noun="warriors"
             />
           )}
+          {war && state.general && (
+            <>
+              <Chip icon="star" value={drillName(state)} title="How well drilled the army is (drill it in the war council)" />
+              <Chip
+                icon="crown"
+                value={`${Math.round(state.general.favour)}/100`}
+                title={`King ${state.general.king}'s favour. Low favour cuts your pay; at 0 he throws you in the dungeon.`}
+                low={state.general.favour < GENERAL.temper.stingy}
+              />
+            </>
+          )}
+          {!war && <>
           <span className="hidden h-6 w-px bg-white/20 lg:block" />
           <Chip icon="meat" value={Math.floor(r.food).toString()} title="Stored food" low={low.has("food") || low.has("famine")} />
           <Chip icon="log" value={Math.floor(r.wood).toString()} title="Wood" low={low.has("wood")} />
@@ -299,6 +313,7 @@ export function TopBar({ children }: { children?: React.ReactNode }) {
             <KnowledgeGain value={r.knowledge} />
             {knowHelp && <KnowledgeHelp state={state} onClose={() => setKnowHelp(false)} />}
           </span>
+          </>}
         </div>
         <span className="hidden h-6 w-px bg-white/20 lg:block" />
         <div className="order-2 flex gap-1 lg:order-none" data-guide="speed">

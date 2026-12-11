@@ -287,6 +287,8 @@ export type Action =
   | { type: "askKing" }
   | { type: "buySiege" }
   | { type: "drillArmy" }
+  | { type: "kingWords"; text: string }
+  | { type: "study"; id: string }
   | { type: "buyArms"; id: string }
   // A commanded battle: where the player put the army (the fight is played
   // out from that), or leave it to the warriors after all.
@@ -682,7 +684,9 @@ function generalHears(before: GameState, news: GeneralNews): GameState {
   const g = state.general;
   if (!g || state.finished) return state;
   const F = GENERAL.favour;
-  const change = { raidWon: F.won, raidLost: F.lost, defended: F.defended, defendLost: F.defendLost, conquered: F.conquered, conquestLost: F.conquestLost }[news];
+  const said = { raidWon: F.won, raidLost: F.lost, defended: F.defended, defendLost: F.defendLost, conquered: F.conquered, conquestLost: F.conquestLost }[news];
+  // Royal heralds sing our victories at court.
+  const change = said > 0 && studied(state, "heralds") ? said * 1.5 : said;
   const won = news === "raidWon" || news === "defended" || news === "conquered";
   return {
     ...state,
@@ -694,7 +698,7 @@ function generalHears(before: GameState, news: GeneralNews): GameState {
       raidsWon: g.raidsWon + (news === "raidWon" ? 1 : 0),
       defended: g.defended + (news === "defended" ? 1 : 0),
       foughtAt: state.tick,
-      drill: Math.min(100, (g.drill ?? 0) + (won ? GENERAL.drill.won : 0)),
+      drill: Math.min(100, (g.drill ?? 0) + (won ? GENERAL.drill.won * drillTeach(state) : 0)),
     },
   };
 }
@@ -702,7 +706,9 @@ function generalHears(before: GameState, news: GeneralNews): GameState {
 // The era's money, in a sentence ("florins").
 export const coinName = (state: GameState) => ERAS[state.era].currency.toLowerCase();
 // What the king pays us now, by his favour.
-export const kingsPay = (favour: number) => Math.round(GENERAL.pay.base + GENERAL.pay.perFavour * favour);
+// Displeased, he pays half; furious, nothing at all.
+export const kingsPay = (favour: number) =>
+  favour < GENERAL.temper.nothing ? 0 : Math.round((GENERAL.pay.base + GENERAL.pay.perFavour * favour) * (favour < GENERAL.temper.stingy ? 0.5 : 1));
 // What he would give if we asked now (0: he says no), and why not.
 export function askKingError(state: GameState): string | null {
   const g = state.general;
@@ -716,12 +722,13 @@ export const kingsGrant = (state: GameState) => Math.round(Math.min(GENERAL.ask.
 export const siegeCost = (state: GameState) => warCost(state, GENERAL.siege.cost);
 export function siegeError(state: GameState): string | null {
   if (!state.general) return "Not now";
-  if (state.general.siege >= GENERAL.siege.most) return `We have ${GENERAL.siege.most} already`;
+  if (state.general.siege >= siegeMost(state)) return `We have ${siegeMost(state)} already`;
   if (!canAfford(state, siegeCost(state))) return "Not enough to pay for it";
   return null;
 }
 // How much stronger siege engines make a conquest.
-export const siegeBoost = (state: GameState) => 1 + (state.general?.siege ?? 0) * GENERAL.siege.boost;
+export const siegeBoost = (state: GameState) => 1 + (state.general?.siege ?? 0) * GENERAL.siege.boost * (studied(state, "siegecraft") ? 1.5 : 1);
+export const siegeMost = (state: GameState) => (studied(state, "siegecraft") ? 6 : GENERAL.siege.most);
 
 // The army's drill: its rank (0: Recruits ... 4: Elite) and name.
 export const drillRank = (state: GameState) => Math.min(GENERAL.drill.ranks.length - 1, Math.floor((state.general?.drill ?? 0) / GENERAL.drill.per));
@@ -753,7 +760,8 @@ export function generalStrength(state: GameState) {
   const g = state.general;
   if (!g || state.mode !== "general") return 1;
   const arms = (g.arms ?? []).reduce((m, id) => m + (armoury(id)?.strength ?? 0), 0);
-  return (1 + drillRank(state) * GENERAL.drill.strength) * (1 + arms);
+  const learnt = (studied(state, "tactics") ? 0.1 : 0) + (studied(state, "gunpowder") ? 0.25 : 0);
+  return (1 + drillRank(state) * GENERAL.drill.strength) * (1 + arms) * (1 + learnt);
 }
 export function generalNerve(state: GameState) {
   const g = state.general;
@@ -768,7 +776,22 @@ function loseSoldiers(state: GameState, gone: number): GameState {
   return { ...state, soldiers: left, spearmen: Math.round(spearmenOf(state) * f), archers: Math.round(archersOf(state) * f), riders: Math.round(ridersOf(state) * f) };
 }
 // What the soldiers' wages come to each payday.
-export const upkeepOf = (state: GameState) => (state.mode === "general" ? state.soldiers * GENERAL.upkeep.perSoldier : 0);
+export const upkeepOf = (state: GameState) => (state.mode === "general" ? Math.round(state.soldiers * GENERAL.upkeep.perSoldier * (studied(state, "supply") ? 0.6 : 1)) : 0);
+
+// General mode's war studies.
+export const studied = (state: GameState, id: string) => state.mode === "general" && !!state.general?.studied?.includes(id);
+export const warStudy = (id: string) => GENERAL.studies.find((x) => x.id === id);
+export function studyError(state: GameState, id: string): string | null {
+  const g = state.general;
+  const x = warStudy(id);
+  if (!g || !x) return "Not now";
+  if (g.studied?.includes(id)) return "Done";
+  if (x.needs && !g.studied?.includes(x.needs)) return `Needs ${warStudy(x.needs)?.name ?? x.needs} first`;
+  if (state.resources.currency < x.cost) return "Not enough to pay for it";
+  return null;
+}
+// How much more drill teaches (Drillmasters).
+const drillTeach = (state: GameState) => (studied(state, "drillmasters") ? 1.5 : 1);
 
 export function declareWarError(state: GameState, kingdom: KingdomId): string | null {
   const g = state.general;
@@ -796,7 +819,11 @@ function updateGeneral(state: GameState): GameState {
     const pay = gen.favour > 0 ? kingsPay(gen.favour) : 0;
     gen = { ...gen, paidAt: next.tick };
     next = { ...next, resources: gain(next.resources, { currency: pay }) };
-    log.push(`King ${gen.king} sends ${pay} ${coinName(next)} for the war${gen.favour >= 70 ? ", with his thanks" : gen.favour < 30 ? ", and a cold letter" : ""}.`);
+    log.push(
+      pay === 0
+        ? `King ${gen.king} sends nothing for the war this time. "Not one more coin until you win me something."`
+        : `King ${gen.king} sends ${pay} ${coinName(next)} for the war${gen.favour >= 70 ? ", with his thanks" : gen.favour < GENERAL.temper.stingy ? ", half what he used to, and a cold letter" : ""}.`,
+    );
     // The soldiers' wages. Short of coin, they lose heart, and some walk off.
     const wages = upkeepOf(next);
     if (wages > 0) {
@@ -823,11 +850,67 @@ function updateGeneral(state: GameState): GameState {
   next = advanceOrders(next);
   if (next.finished) return next;
   gen = next.general!;
+  // Close to the end of his patience, he says so (once, until it recovers).
+  if (gen.favour < GENERAL.temper.threat && !gen.threatened && gen.favour > 0) {
+    next = { ...next, general: { ...gen, threatened: true }, log: [`King ${gen.king} speaks of the dungeon, and of the headsman. Win him a battle, fast, and mind your words.`, ...next.log].slice(0, 30) };
+  } else if (gen.threatened && gen.favour >= GENERAL.temper.threat + 10) next = { ...next, general: { ...gen, threatened: false } };
+  gen = next.general!;
   if (gen.favour <= 0) {
-    const lost: GameState = { ...next, phase: "gameover", lostTo: "dismissed", log: [`King ${gen.king} has lost all patience. You are dismissed as General.`, ...next.log].slice(0, 30) };
+    const lost: GameState = { ...next, phase: "gameover", lostTo: "dungeon", log: [`King ${gen.king} has lost all patience. You are thrown in the dungeon, and a new general takes your place.`, ...next.log].slice(0, 30) };
     return { ...lost, debrief: makeDebrief(lost, "loss") };
   }
   return next;
+}
+
+// ---- What we say to the King ----
+
+// How the General spoke to the King: insulting, rude (demanding money),
+// respectful, boasting, or nothing in particular.
+export type KingTone = "insult" | "rude" | "respect" | "boast" | "plain";
+export function kingTone(text: string): KingTone {
+  const t = ` ${text.toLowerCase().replace(/[^a-z' ]+/g, " ")} `;
+  const has = (words: string[]) => words.some((w) => t.includes(` ${w} `));
+  // An insult is one aimed at him ("you fool"), not at the enemy.
+  const atHim = has(["you", "you're", "youre", "your", "king", "majesty", "sire"]);
+  if (atHim && has(["fool", "idiot", "stupid", "coward", "fat", "useless", "pathetic", "dumb", "loser", "shut up", "hate", "old man", "tyrant", "traitor", "clown", "moron", "worthless", "bald", "ugly", "incompetent", "trash", "suck", "sucks"])) return "insult";
+  if (has(["give me", "pay me", "more money", "more gold", "more coins", "more florins", "i want", "i demand", "you owe", "hurry up"])) return "rude";
+  if (has(["won", "victory", "victories", "beat", "smashed", "crushed", "conquered", "bravely", "triumph"])) return "boast";
+  if (has(["majesty", "my king", "my lord", "sire", "honour", "honor", "serve", "loyal", "thank", "thanks", "please", "humbly", "grace", "glory"])) return "respect";
+  return "plain";
+}
+
+// His favour after our words: an insult costs a lot (and, when he is already
+// sick of us, our head), rudeness a little; respect and real victories please
+// him a little (only so much a while: flattery wears thin).
+export function kingHears(state: GameState, text: string): GameState {
+  const g = state.general;
+  if (state.mode !== "general" || !g || state.phase !== "playing" || state.finished) return state;
+  const W = GENERAL.words;
+  const tone = kingTone(text);
+  if (tone === "insult" && g.favour < GENERAL.temper.treason) {
+    const lost: GameState = { ...state, phase: "gameover", lostTo: "treason", log: [`You insulted King ${g.king} to his face. Guards! He has you executed for treason.`, ...state.log].slice(0, 30) };
+    return { ...lost, debrief: makeDebrief(lost, "loss") };
+  }
+  const fresh = state.tick >= (g.kindSince ?? -1e6) + W.every;
+  const given = fresh ? 0 : (g.kindWords ?? 0);
+  const recentWin = g.won > 0 && state.tick - g.foughtAt < 600;
+  let change = tone === "insult" ? W.insult : tone === "rude" ? W.rude : tone === "respect" ? W.respect : tone === "boast" ? (recentWin ? W.boast : W.emptyBoast) : 0;
+  if (change > 0) change = Math.max(0, Math.min(change, W.most - given));
+  if (!change) return state;
+  const favour = Math.max(0, Math.min(100, g.favour + change));
+  const line =
+    tone === "insult"
+      ? `King ${g.king} goes red: "Watch your tongue, General." (favour ${Math.round(change)})`
+      : tone === "rude"
+        ? `King ${g.king} frowns at your tone. (favour ${Math.round(change)})`
+        : tone === "boast" && change < 0
+          ? `King ${g.king} has heard no news of these victories. (favour ${Math.round(change)})`
+          : `King ${g.king} is pleased with you. (favour +${Math.round(change * 10) / 10})`;
+  return {
+    ...state,
+    general: { ...g, favour, kindWords: change > 0 ? given + change : given, kindSince: change > 0 && fresh ? state.tick : (g.kindSince ?? state.tick) },
+    log: [line, ...state.log].slice(0, 30),
+  };
 }
 
 // ---- Independence: the Crown's armies, recognition, and a free people ----
@@ -1407,6 +1490,8 @@ export function countBuildings(state: GameState) {
 
 export function buildingCost(state: GameState, def: BuildingDef): Partial<Resources> {
   const base = def.landmark && state.landmark?.kind !== def.id ? sumCosts(LANDMARKS[def.id as LandmarkId].stages) : def.cost;
+  // General mode: the war's buildings are paid from the war chest.
+  if (state.mode === "general") return warCost(state, base);
   if (state.culture !== "builders") return base;
   return Object.fromEntries(
     Object.entries(base).map(([k, v]) => [k, Math.ceil((v ?? 0) * 0.8)]),
@@ -1807,6 +1892,8 @@ function near(state: GameState, tile: Tile, building: string, reach: number) {
 // fallow, or rotated in turn (Three-Field Rotation, never tires).
 export function soilOf(state: GameState, tile: Tile): "fresh" | "tired" | "resting" | "rotation" | null {
   if (tile.building !== "farm") return null;
+  // General mode: the King's stewards keep the fields.
+  if (state.mode === "general") return "fresh";
   if (state.researched.includes("three-field")) return "rotation";
   if (state.tick < (state.fallow?.[tile.id] ?? -1)) return "resting";
   // The Stone Age's first fields are new, rich land: soil only tires from the
@@ -2025,8 +2112,13 @@ export function kingdomArmy(state: GameState, id: KingdomId) {
   return Math.max(3, Math.round((A.base + A.perEra * state.era) * TEMPERS[info.temper].army * (1 + A.ring * (info.ring - 1)) * (1 + A.grow * grown) * (1 - (k?.hurt ?? 0))));
 }
 export function kingdomDefense(state: GameState, id: KingdomId) {
-  return Math.round(kingdomArmy(state, id) * KINGDOM_ARMY.arms[Math.min(state.era, KINGDOM_ARMY.arms.length - 1)]);
+  // Spies (General mode) find their weak points.
+  return Math.round(kingdomArmy(state, id) * KINGDOM_ARMY.arms[Math.min(state.era, KINGDOM_ARMY.arms.length - 1)] * (studied(state, "spies") ? 0.88 : 1));
 }
+// Naval doctrine (General mode): warships fight twice as hard in our attacks.
+const navyFactor = (state: GameState) => (studied(state, "navy") ? 2 : 1);
+// Field surgeons (General mode): a third fewer of ours die in our attacks.
+const surgeons = (state: GameState, fell: number) => (studied(state, "surgeons") ? Math.round(fell * (2 / 3)) : fell);
 // What a raid party meets: the warriors guarding their stores.
 export function kingdomRaidDefense(state: GameState, id: KingdomId) {
   return Math.max(2, Math.round(kingdomDefense(state, id) * KINGDOM_ARMY.raidShare));
@@ -2133,7 +2225,7 @@ export function raidParty(state: GameState) {
   const sent = Math.floor(state.soldiers * KINGDOM_RAID.share);
   const perWarrior = state.soldiers ? armyPower(state) / state.soldiers : 0;
   // Our warships sail with them.
-  return { sent, strength: sent * perWarrior + warshipsOf(state) * WARSHIP.raid * armsFactor(state) };
+  return { sent, strength: sent * perWarrior + warshipsOf(state) * WARSHIP.raid * navyFactor(state) * armsFactor(state) };
 }
 
 // The chance (0-1) that a raid on this kingdom succeeds, given the luck roll.
@@ -2146,7 +2238,7 @@ export function raidOdds(state: GameState, kingdom: KingdomId) {
 
 // Conquest: the whole army against the kingdom (CONQUEST).
 function conquestStrength(state: GameState) {
-  return (armyPower(state) + mercPower(state) + warshipsOf(state) * WARSHIP.raid * armsFactor(state)) * siegeBoost(state);
+  return (armyPower(state) + mercPower(state) + warshipsOf(state) * WARSHIP.raid * navyFactor(state) * armsFactor(state)) * siegeBoost(state);
 }
 
 export function conquestOdds(state: GameState, kingdom: KingdomId) {
@@ -2175,7 +2267,7 @@ function conquer(state: GameState, kingdom: KingdomId, fought?: { won: boolean; 
   const strength = conquestStrength(state);
   const luck = 0.75 + mulberry32(state.seed + state.tick * 73)() * 0.5;
   const won = fought ? fought.won : strength * luck >= kingdomDefense(state, kingdom) * DIFFICULTIES[state.difficulty].raiders;
-  const fell = fought ? Math.min(state.soldiers, fought.fell) : Math.min(state.soldiers, Math.max(1, Math.round(state.soldiers * (won ? CONQUEST.losses.won : CONQUEST.losses.lost))));
+  const fell = surgeons(state, fought ? Math.min(state.soldiers, fought.fell) : Math.min(state.soldiers, Math.max(1, Math.round(state.soldiers * (won ? CONQUEST.losses.won : CONQUEST.losses.lost)))));
   const name = kingdomName(state, kingdom);
   const counted = bumpStats(state, (st) => {
     st.deaths.battle += fell;
@@ -2288,7 +2380,7 @@ function raidKingdom(state: GameState, kingdom: KingdomId, fought?: { won: boole
   const { sent, strength } = raidParty(state);
   const luck = 0.75 + mulberry32(state.seed + state.tick * 71)() * 0.5;
   const won = fought ? fought.won : strength * luck >= kingdomRaidDefense(state, kingdom) * DIFFICULTIES[state.difficulty].raiders;
-  const fell = fought ? Math.min(state.soldiers, fought.fell) : Math.min(state.soldiers, Math.max(1, Math.round(sent * (won ? KINGDOM_RAID.losses.won : KINGDOM_RAID.losses.lost))));
+  const fell = surgeons(state, fought ? Math.min(state.soldiers, fought.fell) : Math.min(state.soldiers, Math.max(1, Math.round(sent * (won ? KINGDOM_RAID.losses.won : KINGDOM_RAID.losses.lost)))));
   const loot = won ? kingdomLoot(state, kingdom) : {};
   const name = kingdomName(state, kingdom);
   const counted = bumpStats(state, (st) => {
@@ -3560,6 +3652,11 @@ export function nextYear(state: GameState): number {
 }
 
 export function warnings(state: GameState): Warning[] {
+  // General mode: only the war's warnings (a hostile kingdom).
+  if (state.mode === "general") return townWarnings(state).filter((w) => w.id.startsWith("hostile-"));
+  return townWarnings(state);
+}
+function townWarnings(state: GameState): Warning[] {
   // During the tutorial Elder Ama explains what to do; warnings would only nag.
   // The same during Build to Last's guide.
   if (state.tutorialStep < TUTORIAL.length) return [];
@@ -4557,7 +4654,8 @@ export function trainError(state: GameState, kind: TrainKind) {
 // Room for warriors at home (those away striking back keep their places).
 export function warriorCap(state: GameState) {
   const counts = countBuildings(state);
-  return Math.max(0, (counts.warcamp ?? 0) * WARRIORS_PER_CAMP + (counts.castle ?? 0) * CASTLE.warriors - (state.strike?.sent ?? 0));
+  const room = ((counts.warcamp ?? 0) * WARRIORS_PER_CAMP + (counts.castle ?? 0) * CASTLE.warriors) * (studied(state, "barracks") ? 1.5 : 1);
+  return Math.max(0, Math.floor(room) - (state.strike?.sent ?? 0));
 }
 
 // Warriors carrying spears (older saves are converted when loaded).
@@ -5390,9 +5488,10 @@ function tickOnce(state: GameState): GameState {
   const grief = Math.max(0, (state.grief ?? 0) - GRIEF.happiness / GRIEF.ticks);
 
   // Campfires burn down; one going out is worth telling the player about.
+  // (General mode: the King's stewards keep them lit.)
   let fires = state.fires;
   let burnedOut = false;
-  if (fires && Object.values(fires).some((v) => v > 0)) {
+  if (fires && !general && Object.values(fires).some((v) => v > 0)) {
     fires = Object.fromEntries(
       Object.entries(fires).map(([id, v]) => {
         if (v === 1 && state.tiles[Number(id)]?.building === "campfire") burnedOut = true;
@@ -5426,7 +5525,8 @@ function tickOnce(state: GameState): GameState {
   // "A campfire burned out" only if one is still out after the keepers' turn.
   const justOut = state.tiles.filter((t) => t.building === "campfire" && state.fires?.[t.id] === 1);
   if (burnedOut && justOut.every((t) => isLit(next, t))) next = { ...next, log: next.log.slice(1) };
-  if (next.tick % 3 === 0) next = growForests(next);
+  // General mode: the land stays as it is (the King's foresters keep it).
+  if (next.tick % 3 === 0 && !general) next = growForests(next);
   if (!general) {
     next = wearBuildings(next);
     next = cutHills(next);
@@ -6446,6 +6546,8 @@ export function walledShare(state: GameState) {
 // What raiders take: a share of food and wood, and for a fire raid one building
 // (the one nearest where they landed).
 function plunder(state: GameState, raid: Raid, share: { food: number; wood: number }): Partial<GameState> {
+  // General mode: the town is the King's to keep; raiders take from the war chest.
+  if (state.mode === "general") return { resources: { ...state.resources, currency: state.resources.currency * (1 - GENERAL.plunder) } };
   // Walls keep raiders out of the stores behind them.
   const guard = 1 - walledShare(state) * WALLS.shield;
   const resources = {
@@ -6461,6 +6563,7 @@ function plunder(state: GameState, raid: Raid, share: { food: number; wood: numb
 }
 
 function plunderText(state: GameState, raid: Raid): string {
+  if (state.mode === "general") return `The raiders broke into the army's stores and took ${Math.round(state.resources.currency * GENERAL.plunder)} ${coinName(state)} from the war chest.`;
   const kind = raid.kind ?? "party";
   const from = state.tiles[raid.fromTile];
   const burnt = RAID_KINDS[kind].burns ? burnable(state).sort((a, b) => hexDistance(a, from) - hexDistance(b, from))[0] : null;
@@ -6482,6 +6585,7 @@ function raidHide(state: GameState, raid: Raid): GameState {
 }
 
 function hideText(state: GameState, raid: Raid): string {
+  if (state.mode === "general") return `The army stayed behind the walls. The raiders took ${Math.round(state.resources.currency * GENERAL.plunder)} ${coinName(state)} from the war chest and left.`;
   const kind = raid.kind ?? "party";
   if (RAID_KINDS[kind].burns) {
     const from = state.tiles[raid.fromTile];
@@ -8155,10 +8259,25 @@ function step(state: GameState, action: Action): GameState {
       const g = state.general;
       if (!g || drillError(state)) return state;
       const before = drillName(state);
-      const next = { ...state, general: { ...g, drill: Math.min(100, (g.drill ?? 0) + GENERAL.drill.gain), drilledAt: state.tick }, resources: spend(state.resources, drillCost(state)) };
+      const next = { ...state, general: { ...g, drill: Math.min(100, (g.drill ?? 0) + GENERAL.drill.gain * drillTeach(state)), drilledAt: state.tick }, resources: spend(state.resources, drillCost(state)) };
       const after = drillName(next);
       return withMeters({ ...next, log: [after !== before ? `Drill in the yard: our army is ${after.toLowerCase()} now!` : "Drill in the yard: marching, blocks and blades.", ...state.log].slice(0, 30) });
     }
+
+    case "study": {
+      const g = state.general;
+      const x = warStudy(action.id);
+      if (!g || !x || studyError(state, action.id)) return state;
+      return withMeters({
+        ...state,
+        general: { ...g, studied: [...(g.studied ?? []), x.id] },
+        resources: spend(state.resources, { currency: x.cost }),
+        log: [`War studies: ${x.name}. ${x.detail}.`, ...state.log].slice(0, 30),
+      });
+    }
+
+    case "kingWords":
+      return withMeters(kingHears(state, action.text));
 
     case "buyArms": {
       const g = state.general;
