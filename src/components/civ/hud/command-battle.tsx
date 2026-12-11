@@ -332,8 +332,6 @@ function BattleScreen() {
     const onKey = () => skipOpening();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-    // skipOpening only touches refs and state setters.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [opening]);
   useEffect(() => {
     const timer = openTimer;
@@ -521,10 +519,10 @@ function BattleScreen() {
           picked={pickedRef}
           onCount={tally}
           onDone={finish}
-          cine={cine}
+          cineRef={cine}
         />
         {phase !== "deploy" && <OrbitControls makeDefault enablePan={false} target={[0, 0, 0]} minDistance={4} maxDistance={14} maxPolarAngle={1.3} />}
-        {phase !== "deploy" && <CineCam cine={cine} />}
+        {phase !== "deploy" && <CineCam cineRef={cine} />}
       </Canvas>
 
       {/* The film: darker corners, black bars (wide for the big moments). */}
@@ -1347,7 +1345,7 @@ function Army({
   picked,
   onCount,
   onDone,
-  cine,
+  cineRef,
 }: {
   phase: Phase;
   placed: Placed[];
@@ -1363,7 +1361,7 @@ function Army({
   onCount: (c: Tally) => void;
   onDone: (s: BattleSim) => void;
   // Film mode: slow motion for the big moments.
-  cine: React.RefObject<Cine>;
+  cineRef: React.RefObject<Cine>;
 }) {
   const clubs = useRef<Agent[]>([]);
   const spears = useRef<Agent[]>([]);
@@ -1410,7 +1408,7 @@ function Army({
     if (fighting && phase === "fight" && !s.over) {
       const left = (side: "us" | "them") => s.fighters.filter((f) => stillFighting(f) && f.side === side).length;
       const slow = Math.min(left("us"), left("them")) <= 1 ? SLOW_MO : 1;
-      acc.current += Math.min(delta, 0.1) * speed * Math.min(slow, cine.current.slow);
+      acc.current += Math.min(delta, 0.1) * speed * Math.min(slow, cineRef.current.slow);
       while (acc.current >= STEP && !s.over) {
         stepBattle(s);
         acc.current -= STEP;
@@ -1460,7 +1458,7 @@ function Army({
         if (e.shake >= 0.3) playSfx("shout");
         if (e.shake >= 0.5) playSfx("battle");
         // Film mode: the biggest ones play in slow motion.
-        if (e.shake >= 0.5 && cineMoment(cine.current, s.t, e.x, e.z)) playSfx("boom");
+        if (e.shake >= 0.5 && cineMoment(cineRef.current, s.t, e.x, e.z)) playSfx("boom");
       }
       h.events = s.events.length;
       if (blows && now - h.clash > 90) {

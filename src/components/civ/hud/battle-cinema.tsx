@@ -51,25 +51,24 @@ interface Controls {
 
 // Inside the battle's Canvas. Runs after the view follows the fight and
 // before the orbit controls, so the player can still turn it when it lets go.
-export function CineCam({ cine }: { cine: React.RefObject<Cine> }) {
+export function CineCam({ cineRef }: { cineRef: React.RefObject<Cine> }) {
   const from = useRef<{ pos: Vector3; target: Vector3 } | null>(null);
   const baseFov = useRef<number | null>(null);
   const tmp = useMemo(() => new Vector3(), []);
 
   useFrame((st, delta) => {
-    const c = cine.current;
     const cam = st.camera as PerspectiveCamera;
     const controls = st.controls as unknown as Controls | null;
     if (baseFov.current === null) baseFov.current = cam.fov;
     const now = performance.now();
     let fov = baseFov.current;
-    c.slow = 1;
+    cineRef.current.slow = 1;
 
     // The opening: from high and wide behind their line, round and down to
     // the usual view behind ours.
-    if (c.open && controls) {
+    if (cineRef.current.open && controls) {
       if (!from.current) from.current = { pos: cam.position.clone(), target: controls.target.clone() };
-      const k = Math.min(1, (now - c.open) / (OPEN_SECONDS * 1000));
+      const k = Math.min(1, (now - cineRef.current.open) / (OPEN_SECONDS * 1000));
       const e = ease(k);
       const f = from.current;
       const endX = f.pos.x - f.target.x;
@@ -84,7 +83,7 @@ export function CineCam({ cine }: { cine: React.RefObject<Cine> }) {
       cam.lookAt(aim);
       fov = baseFov.current - 8 * (1 - e);
       if (k >= 1) {
-        c.open = 0;
+        cineRef.current.open = 0;
         controls.enabled = true;
       }
     } else if (from.current && controls) {
@@ -99,16 +98,16 @@ export function CineCam({ cine }: { cine: React.RefObject<Cine> }) {
     }
 
     // A big moment: time slows, the view pushes in and leans toward it.
-    if (c.moment && controls) {
-      const k = (now - c.moment.start) / (MOMENT_SECONDS * 1000);
-      if (k >= 1) c.moment = null;
+    if (cineRef.current.moment && controls) {
+      const k = (now - cineRef.current.moment.start) / (MOMENT_SECONDS * 1000);
+      if (k >= 1) cineRef.current.moment = null;
       else {
         const bell = Math.sin(Math.min(1, k) * Math.PI);
-        c.slow = k < 0.7 ? MOMENT_SLOW : MOMENT_SLOW + ((k - 0.7) / 0.3) * (1 - MOMENT_SLOW);
+        cineRef.current.slow = k < 0.7 ? MOMENT_SLOW : MOMENT_SLOW + ((k - 0.7) / 0.3) * (1 - MOMENT_SLOW);
         fov = baseFov.current * (1 - 0.3 * bell);
         if (k < 0.6) {
           const m = 1 - Math.exp(-Math.min(delta, 0.1) * 3);
-          tmp.set((c.moment.x - controls.target.x) * m, 0, (c.moment.z - controls.target.z) * m);
+          tmp.set((cineRef.current.moment.x - controls.target.x) * m, 0, (cineRef.current.moment.z - controls.target.z) * m);
           controls.target.add(tmp);
           cam.position.add(tmp);
         }
@@ -116,16 +115,16 @@ export function CineCam({ cine }: { cine: React.RefObject<Cine> }) {
     }
 
     // Decided: the camera turns slowly round the field (lower if we lost).
-    if (c.end && controls && controls.enabled) {
-      const t = (now - c.end.start) / 1000;
-      const turn = Math.min(delta, 0.1) * (c.end.won ? 0.18 : 0.1);
+    if (cineRef.current.end && controls && controls.enabled) {
+      const t = (now - cineRef.current.end.start) / 1000;
+      const turn = Math.min(delta, 0.1) * (cineRef.current.end.won ? 0.18 : 0.1);
       const dx = cam.position.x - controls.target.x;
       const dz = cam.position.z - controls.target.z;
       const cos = Math.cos(turn);
       const sin = Math.sin(turn);
       cam.position.x = controls.target.x + dx * cos - dz * sin;
       cam.position.z = controls.target.z + dx * sin + dz * cos;
-      if (t < 4) cam.position.y += Math.min(delta, 0.1) * (c.end.won ? 0.5 : -0.25);
+      if (t < 4) cam.position.y += Math.min(delta, 0.1) * (cineRef.current.end.won ? 0.5 : -0.25);
       fov = baseFov.current - Math.min(6, t * 1.5);
     }
 
