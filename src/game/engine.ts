@@ -39,6 +39,7 @@ import {
   LANDMARKS,
   LANDMARK,
   KINGDOMS,
+  REALMS,
   DIPLOMACY,
   SHIP,
   KINGDOM_RAID,
@@ -162,7 +163,7 @@ import { COUNCIL, LAWS, leanOn } from "./council";
 import { ECONOMY, FORTUNES, INCOME, LEVELS, economyEffects, economyMood, hasEconomy, incomeOf, levelFor, startingLuck, unpaid, wageBill } from "./economy";
 import { MAX_FIGHTERS, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
 import { sealMatches, sealOf } from "./seal";
-import { generateWorld, growWorld, homeName, isleById, islandOfKingdom, islesNear, kingdomIdOf } from "./world";
+import { farRealm, farRealmId, farRealmIndex, generateWorld, growWorld, homeName, isleById, islandOfKingdom, islesNear, kingdomIdOf } from "./world";
 import { cameosFor, EGGS, GOLDEN_DEER_FOOD, LITERACY_BUILDINGS, NAME_EGGS, nameEggMeters, nameEggOf, nameEggRaiders, type EggId } from "./easter";
 import type { IconId } from "./sprites";
 import type {
@@ -263,6 +264,9 @@ export type Action =
   | { type: "seenEnding" }
   // The name egg's card has been read.
   | { type: "seeNameEgg" }
+  // The weapon ages: pay the armourers to hurry the next one; the new age's card is read.
+  | { type: "fundArmourers" }
+  | { type: "seeAge" }
   // Leader mode: send a villager to work at a building; strike a raider.
   | { type: "leaderAssign"; tileId: number; who: string }
   | { type: "leaderStrike" }
@@ -620,7 +624,23 @@ function applyFreeStart(state: GameState): GameState {
 
 // ---- General mode: the king's war ----
 
-export const generalOrder = (state: GameState) => (state.general ? (GENERAL.orders[state.general.order] ?? null) : null);
+export type GeneralOrder = { id: (typeof GENERAL.orders)[number]["id"] | "realm" | "explore"; title: string; text: string; reward: number; kingdom?: KingdomId };
+// The King's order now: the set ones first, then without end, the nearest far
+// realm still free (or, with none left, to wait for weapons that reach more).
+export function generalOrder(state: GameState): GeneralOrder | null {
+  const g = state.general;
+  if (!g) return null;
+  const set = GENERAL.orders[g.order];
+  if (set) return set;
+  const free = (Object.keys(state.kingdoms ?? {}) as KingdomId[])
+    .filter((id) => !state.kingdoms![id].conquered)
+    .sort((a, b) => kingdomInfo(state, a).ring - kingdomInfo(state, b).ring || a.localeCompare(b, undefined, { numeric: true }));
+  if (!free.length) return { id: "explore", title: "Find new lands", text: `"Every kingdom we know is mine. Push the armourers: bigger ships will find me more."`, reward: 120 };
+  const target = free[0];
+  const ring = kingdomInfo(state, target).ring;
+  const name = kingdomName(state, target);
+  return { id: "realm", title: `Conquer ${name}`, text: `"${capital(name)} must kneel to me next. Declare war and take them."`, reward: 200 + 80 * ring, kingdom: target };
+}
 
 // Whether the king's current order is done.
 function orderDone(state: GameState): boolean {
@@ -642,6 +662,10 @@ function orderDone(state: GameState): boolean {
       return g.defended >= 1;
     case "reach":
       return !!state.kingdoms?.reach?.conquered;
+    case "realm":
+      return !!(o.kingdom && state.kingdoms?.[o.kingdom]?.conquered);
+    case "explore":
+      return Object.values(state.kingdoms ?? {}).some((k) => !k.conquered);
   }
 }
 
@@ -655,18 +679,20 @@ function advanceOrders(state: GameState): GameState {
   for (let i = 0; i < GENERAL.orders.length; i++) {
     const gen = next.general;
     if (!gen || next.finished || !orderDone(next)) return next;
-    const o = GENERAL.orders[gen.order];
-    if (o.id === "reach") {
-      const done = { ...next, general: { ...gen, favour: 100 }, finished: true, log: [`The Eastern Reach has fallen. King ${gen.king} makes you his Lord Marshal: the war is won.`, ...next.log].slice(0, 30) };
-      return { ...done, debrief: makeDebrief(done, "final") };
-    }
+    const o = generalOrder(next)!;
     // Each order counts its own battles.
-    const g2 = { ...gen, order: gen.order + 1, favour: Math.min(100, gen.favour + GENERAL.favour.order), raidsWon: 0, defended: 0 };
+    const marshal = o.id === "reach";
+    const g2 = { ...gen, order: gen.order + 1, favour: marshal ? 100 : Math.min(100, gen.favour + GENERAL.favour.order), raidsWon: 0, defended: 0 };
+    const after = { ...next, general: g2 };
     next = {
-      ...next,
-      general: g2,
+      ...after,
       resources: gain(next.resources, { currency: o.reward }),
-      log: [`Order done: ${o.title}. King ${gen.king} sends ${o.reward} ${coinName(next)}. Next: ${GENERAL.orders[g2.order]?.title}.`, ...next.log].slice(0, 30),
+      log: [
+        marshal
+          ? `The Eastern Reach has fallen. King ${gen.king} makes you his Lord Marshal and sends ${o.reward} ${coinName(next)}. But the world is wide: next, ${generalOrder(after)?.title.toLowerCase()}.`
+          : `Order done: ${o.title}. King ${gen.king} sends ${o.reward} ${coinName(next)}. Next: ${generalOrder(after)?.title}.`,
+        ...next.log,
+      ].slice(0, 30),
     };
   }
   return next;
@@ -2066,6 +2092,23 @@ export function kingdomInfo(state: GameState, id: KingdomId): KingdomInfo {
     const crown = state.mode === "free" && id === FREE.crown;
     return { id, name: crown ? FREE.crownName : KINGDOMS[id].name, blurb: crown ? FREE.crownBlurb : KINGDOMS[id].blurb, isle: { name: isle.name, x: isle.x, z: isle.z }, ring: 1, start: KINGDOMS[id].start, ...classic };
   }
+  const far = farRealmIndex(id);
+  if (far !== null) {
+    const f = farRealm(state.seed, far);
+    return {
+      id,
+      name: f.name,
+      blurb: `${TEMPERS[f.temper].blurb} They live ${f.land}.`,
+      island: -1,
+      isle: null,
+      temper: f.temper,
+      ring: realmRing(far),
+      start: TEMPERS[f.temper].start,
+      sail: f.sail,
+      stripe: f.stripe,
+      tunic: f.tunic,
+    };
+  }
   const island = islandOfKingdom(id) ?? -1;
   const isle = state.world ? isleById(state.world.seed, island) : null;
   const people = isle?.people;
@@ -2087,6 +2130,76 @@ export function kingdomInfo(state: GameState, id: KingdomId): KingdomInfo {
 
 export const kingdomName = (state: GameState, id: KingdomId) => kingdomInfo(state, id).name;
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+
+// ---- The far realms and the weapon ages (REALMS) ----
+
+// Where the far realms and weapon ages play: the main game from the Middle
+// Ages, and General mode.
+export const realmsOn = (state: GameState) => !state.mp && !state.speedrun && (state.mode === "general" || (!state.mode && state.era >= 3));
+export const weaponAge = (state: GameState) => state.realms?.age ?? 0;
+const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
+const roman = (n: number) => (n <= 10 ? ROMAN[n] : String(n));
+export function weaponAgeName(age: number) {
+  const list = REALMS.ages;
+  return age < list.length ? list[age].name : `${list[list.length - 1].name} Mk ${roman(age - list.length + 2)}`;
+}
+export function weaponAgeDetail(age: number) {
+  const list = REALMS.ages;
+  return age < list.length ? list[age].detail : "Bigger, faster, further: the armourers never stop.";
+}
+// The armourers' work for the age after this one.
+export const ageNeed = (age: number) => REALMS.ageTicks.base + REALMS.ageTicks.per * age;
+export const fundCost = (state: GameState) => ({ currency: REALMS.fund.coins + REALMS.fund.perAge * weaponAge(state) });
+export function fundError(state: GameState): string | null {
+  if (!realmsOn(state) || !state.realms) return "Not yet";
+  if (!canAfford(state, fundCost(state))) return "Not enough to pay for it";
+  return null;
+}
+// How much harder our army fights for its weapons.
+export const weaponBoost = (state: GameState) => (realmsOn(state) ? 1 + REALMS.strength * weaponAge(state) : 1);
+// How far out the n-th far realm is: the first ones near, the rest a ring
+// further for each weapon age that found them.
+function realmRing(n: number) {
+  return n < REALMS.known ? REALMS.firstRing : REALMS.firstRing + 1 + Math.floor((n - REALMS.known) / REALMS.perAge);
+}
+// Learn of the next `count` far realms.
+function findRealms(state: GameState, count: number): { state: GameState; found: KingdomId[] } {
+  const realms = state.realms ?? { age: 0, work: 0, found: 0 };
+  const found: KingdomId[] = [];
+  const kingdoms = { ...(state.kingdoms ?? {}) };
+  for (let i = 0; i < count; i++) {
+    const id = farRealmId(realms.found + i);
+    found.push(id);
+    // Too far to hate us yet: even a warlike realm starts out wary.
+    kingdoms[id] = { mood: Math.max(DIPLOMACY.hostile + 10, TEMPERS[farRealm(state.seed, realms.found + i).temper].start), treaty: false, met: state.tick };
+  }
+  return { state: { ...state, kingdoms, realms: { ...realms, found: realms.found + count } }, found };
+}
+// The armourers at work: a new weapon age now and then, and with it, more of
+// the world within reach.
+function updateRealms(state: GameState): GameState {
+  if (!realmsOn(state) || state.phase !== "playing" || state.finished) return state;
+  if (!state.realms) {
+    // The classic map's own two kingdoms come first (the far realms never take their place).
+    const { state: next, found } = findRealms({ ...withKingdoms(state), realms: { age: 0, work: 0, found: 0 } }, REALMS.known);
+    return { ...next, log: [`Travellers tell of far realms across the sea: ${found.map((id) => kingdomName(next, id)).join(", ")}.`, ...next.log].slice(0, 30) };
+  }
+  const r = state.realms;
+  const work = r.work + 1;
+  if (work < ageNeed(r.age)) return { ...state, realms: { ...r, work } };
+  return newAge(state);
+}
+function newAge(state: GameState): GameState {
+  const r = state.realms!;
+  const age = r.age + 1;
+  const { state: next, found } = findRealms({ ...state, realms: { ...r, age, work: 0 } }, REALMS.perAge);
+  const names = found.map((id) => kingdomName(next, id));
+  return {
+    ...next,
+    ageNews: { age, found, tick: state.tick },
+    log: [`A new weapon age: ${weaponAgeName(age)}! ${weaponAgeDetail(age)} Our ships now reach ${names.join(" and ")}.`, ...next.log].slice(0, 30),
+  };
+}
 
 // Whose island this is (null: nobody's, or ours).
 export function kingdomOfIsland(state: GameState, island: number): KingdomId | null {
@@ -2283,16 +2396,16 @@ function conquer(state: GameState, kingdom: KingdomId, fought?: { won: boolean; 
     soldiers,
     spearmen: Math.min(spearmenOf(state), soldiers),
     kingdoms,
-    outposts: won && !(state.outposts ?? []).includes(island) ? [...(state.outposts ?? []), island] : state.outposts,
+    outposts: won && island >= 0 && !(state.outposts ?? []).includes(island) ? [...(state.outposts ?? []), island] : state.outposts,
     revenge: won ? (state.revenge?.kingdom === kingdom ? null : state.revenge) : { kingdom, tick: state.tick + KINGDOM_RAID.revengeTicks },
     nextRaidTick: won ? state.nextRaidTick : Math.min(state.nextRaidTick, state.tick + KINGDOM_RAID.revengeTicks),
     raidedTick: state.tick,
     // Their land revealed: it is ours to see now.
-    tiles: won ? state.tiles.map((t) => (t.island === island && !t.revealed ? { ...t, revealed: true } : t)) : state.tiles,
+    tiles: won && island >= 0 ? state.tiles.map((t) => (t.island === island && !t.revealed ? { ...t, revealed: true } : t)) : state.tiles,
     modifiers: { ...state.modifiers, happiness: state.modifiers.happiness + CONQUEST.happiness },
     log: [
       won
-        ? `We conquered ${name}! Their island is ours to build on and they pay tribute every day. ${fell} of our warriors fell, and our people mourn them. The other kingdom fears we are next.`
+        ? `We conquered ${name}! ${island >= 0 ? "Their island is ours to build on and they" : "Their far lands are ours now and"} pay tribute every day. ${fell} of our warriors fell, and our people mourn them. The others fear we are next.`
         : `Our army could not take ${name}: ${fell} warriors fell, though they hurt the defenders too. Now they are coming for revenge.`,
       ...state.log,
     ].slice(0, 30),
@@ -4700,7 +4813,7 @@ export function mercPower(state: GameState) {
 
 // How hard each warrior fights: bronze doubles it, iron triples it.
 function armsFactor(state: GameState) {
-  return baseArms(state) * generalStrength(state);
+  return baseArms(state) * generalStrength(state) * weaponBoost(state);
 }
 function baseArms(state: GameState) {
   if (state.researched.includes("tanks")) return 5;
@@ -5544,6 +5657,7 @@ function tickOnce(state: GameState): GameState {
   next = returnCanoes(next);
   next = last ? next : returnShips(updateKingdoms(next));
   if (!general) next = updateEconomy(next);
+  next = updateRealms(next);
   if (!general) next = updateCouncil(next);
   next = closeHostilePorts(next);
   next = finishStage(next);
@@ -8947,6 +9061,18 @@ function step(state: GameState, action: Action): GameState {
       }
       return state;
     }
+
+    case "fundArmourers": {
+      if (fundError(state)) return state;
+      const r = state.realms!;
+      const paid = { ...state, resources: spend(state.resources, fundCost(state)) };
+      const work = r.work + REALMS.fund.ticks;
+      if (work >= ageNeed(r.age)) return withMeters(newAge(paid));
+      return { ...paid, realms: { ...r, work }, log: [`The armourers have the coin they asked for: ${weaponAgeName(r.age + 1)} come sooner.`, ...state.log].slice(0, 30) };
+    }
+
+    case "seeAge":
+      return state.ageNews ? { ...state, ageNews: null } : state;
 
     case "seeNameEgg":
       return state.nameEgg && !state.nameEgg.seen ? { ...state, nameEgg: { ...state.nameEgg, seen: true } } : state;

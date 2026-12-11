@@ -415,6 +415,11 @@ export interface GameState {
   // `conquered`: we took it; its island is ours and it pays tribute.
   // `met`: the tick we found them (their army grows from then); `hurt`: the
   // share of their army our raids have cost them (it heals over time).
+  // The weapon ages and the far realms (see REALMS): the age we are in, the
+  // armourers' work on the next one, and how many far realms we know.
+  realms?: { age: number; work: number; found: number };
+  // A new weapon age just came in (its title card), and the realms it found.
+  ageNews?: { age: number; found: KingdomId[]; tick: number } | null;
   kingdoms?: Record<KingdomId, { mood: number; treaty: boolean; giftTick?: number; conquered?: boolean; met?: number; hurt?: number; port?: boolean }>;
   // Warships in our fleet (see WARSHIP).
   warships?: number;

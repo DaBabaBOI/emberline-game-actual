@@ -3,6 +3,7 @@
 // The Medieval era's screens: choosing the landmark that carries the town into
 // the Middle Ages, the two kingdoms, ships, and the Black Death.
 
+import { WeaponAgeBlock } from "./realms";
 import { CONQUEST, LANDMARKS, PLAGUE, DIPLOMACY, PORT, REBELLION, TICK_SECONDS } from "@/game/content";
 import {
   canAfford,
@@ -184,8 +185,12 @@ export function KingdomsPanel() {
           {state.era >= 4 ? "They are nations now. " : ""}Friendly ones trade with us; hostile ones send armies. Moods slowly drift back toward wary. Ships that reach their coasts, caravans and
           gifts please them; castles worry them.{state.world ? " Their armies grow after we meet them, and our raids weaken them for a while: raid first, then conquer." : ""}
         </p>
+        <WeaponAgeBlock />
         <div className="grid gap-3 sm:grid-cols-2">
-          {(Object.keys(state.kingdoms) as KingdomId[]).map((id) => {
+          {/* Free ones first, nearest first; ours at the end. */}
+          {(Object.keys(state.kingdoms) as KingdomId[])
+            .sort((a, b) => Number(!!state.kingdoms![a].conquered) - Number(!!state.kingdoms![b].conquered) || kingdomInfo(state, a).ring - kingdomInfo(state, b).ring)
+            .map((id) => {
             const k = state.kingdoms![id];
             const mood = moodOf(k.mood);
             const gift = giftError(state, id);

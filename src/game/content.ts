@@ -4562,8 +4562,42 @@ export const GENERAL = {
     { id: "raid", title: "Win a raid", text: "\"Show them our steel. Raid one of their islands and come back with their silver.\"", reward: 180 },
     { id: "steppe", title: "Take the Silk Steppe", text: "\"Enough raids. Take the Silk Steppe for the crown: siege engines will help at their walls.\"", reward: 280 },
     { id: "defend", title: "Beat an army on our shore", text: "\"The Eastern Reach is afraid of us now, and afraid kings attack. When their army lands, smash it.\"", reward: 200 },
-    { id: "reach", title: "Crush the Eastern Reach", text: "\"One kingdom left. Crush the Eastern Reach and you will be my Lord Marshal.\"", reward: 0 },
+    { id: "reach", title: "Crush the Eastern Reach", text: "\"Crush the Eastern Reach and you will be my Lord Marshal. Then the far realms.\"", reward: 350 },
   ] as { id: "army" | "fleet" | "declare" | "raid" | "steppe" | "defend" | "reach"; title: string; text: string; reward: number }[],
+};
+
+// The far realms and the weapon ages (the main game from the Middle Ages,
+// and General mode): the world of kingdoms has no end. We start knowing
+// `known` far realms; the armourers keep working, and every `ageTicks` (less
+// if we fund them) a new weapon age comes in: our army fights `strength`
+// harder, and the bigger ships and longer guns reach `perAge` more realms, a
+// ring further out each time (stronger and richer the further they are).
+export const REALMS = {
+  known: 4,
+  perAge: 2,
+  firstRing: 2,
+  strength: 0.08,
+  ageTicks: { base: 480, per: 90 },
+  // Funding the armourers: `coins` (+ `perAge` an age) buys `ticks` of work.
+  fund: { coins: 60, perAge: 25, ticks: 140 },
+  // What a weapon age is called, and what it brings. Past the last, the
+  // last one improves without end ("Mk II", "Mk III"...).
+  ages: [
+    { name: "Swords and longbows", detail: "Steel and yew: the arms every kingdom knows." },
+    { name: "Steel crossbows", detail: "Bolts that punch through mail. Our scouts ride further." },
+    { name: "Trebuchets", detail: "Stones the size of oxen over any wall." },
+    { name: "Bombards", detail: "The first great guns roar. Bigger ships carry them far out to sea." },
+    { name: "Great galleons", detail: "Ocean ships with three decks of guns: no coast is too far." },
+    { name: "Muskets", detail: "A line of muskets breaks any charge." },
+    { name: "Field cannon", detail: "Guns that keep up with the army." },
+    { name: "Rifled guns", detail: "Shells that fly true for miles." },
+    { name: "Ironclads", detail: "Iron ships that laugh at cannonballs." },
+    { name: "Machine guns", detail: "A storm of bullets." },
+    { name: "Dreadnoughts", detail: "Battleships with guns that reach over the horizon." },
+    { name: "War planes", detail: "Our scouts fly now: the whole sea lies below them." },
+    { name: "Rockets", detail: "Fire that falls from the sky, half a world away." },
+    { name: "Orbital eyes", detail: "Satellites that see every coast on the planet." },
+  ],
 };
 
 // Independence: right after the Middle Ages (the Industrial era, in 1776),

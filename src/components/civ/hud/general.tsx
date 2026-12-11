@@ -54,6 +54,7 @@ import { useGame } from "@/components/civ/game-provider";
 import { PixelIcon } from "@/components/civ/pixel-icon";
 import { useShot } from "./letterbox";
 import { cn } from "@/lib/utils";
+import { WeaponAgeBlock } from "./realms";
 import { MAX_KING_ASKS, kingGreeting, talkToKing, type KingLine } from "@/lib/king-talk";
 
 const COST_ICONS: Record<keyof Resources, IconId> = { wood: "log", stone: "rock", food: "meat", currency: "coin", knowledge: "bulb" };
@@ -174,7 +175,7 @@ export function GeneralCard() {
       {order && (
         <div className="mt-1.5 border-l-4 border-amber-500 bg-amber-50 px-2 py-1" data-testid="general-order">
           <div className="font-pixel font-semibold">
-            Order {g.order + 1}/{GENERAL.orders.length}: {order.title}
+            Order {g.order + 1}{g.order < GENERAL.orders.length ? `/${GENERAL.orders.length}` : ""}: {order.title}
           </div>
           <div className="text-[11px] italic text-stone-700">{order.text}</div>
           {order.reward > 0 && <div className="text-[10px] text-amber-800">Reward: {order.reward} {coinName(state)}</div>}
@@ -253,7 +254,10 @@ export function WarCouncilPanel() {
   if (!g) return null;
   const coins = coinName(state);
   const party = raidParty(state);
-  const kingdoms = Object.keys(state.kingdoms ?? {}) as KingdomId[];
+  // The ones still free first, nearest first; then those already ours.
+  const kingdoms = (Object.keys(state.kingdoms ?? {}) as KingdomId[]).sort(
+    (a, b) => Number(!!state.kingdoms![a].conquered) - Number(!!state.kingdoms![b].conquered) || kingdomInfo(state, a).ring - kingdomInfo(state, b).ring,
+  );
   const ask = askKingError(state);
   return (
     <div className="pointer-events-auto absolute inset-0 z-[27] flex items-center justify-center bg-black/35" data-testid="war-council">
@@ -298,6 +302,7 @@ export function WarCouncilPanel() {
           Our army: {state.soldiers} of {warriorCap(state)} soldiers, {drillName(state).toLowerCase()} ({archersOf(state)} archers, {ridersOf(state)} riders)
           {mercsOf(state) ? `, ${mercsOf(state)} mercenaries` : ""}, {warshipsOf(state)} warships, {g.siege} siege engines. More War Camps and castles make room for more.
         </p>
+        <WeaponAgeBlock />
 
         {/* Training: drill makes veterans; the armoury arms them all. */}
         <h4 className="font-pixel mb-1 font-semibold">Training</h4>
