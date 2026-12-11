@@ -163,7 +163,6 @@ import { ECONOMY, FORTUNES, INCOME, LEVELS, economyEffects, economyMood, hasEcon
 import { MAX_FIGHTERS, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
 import { sealMatches, sealOf } from "./seal";
 import { generateWorld, growWorld, homeName, isleById, islandOfKingdom, islesNear, kingdomIdOf } from "./world";
-import { CHAPTERS, type Objective } from "./story";
 import { cameosFor, EGGS, GOLDEN_DEER_FOOD, LITERACY_BUILDINGS, NAME_EGGS, nameEggMeters, nameEggOf, nameEggRaiders, type EggId } from "./easter";
 import type { IconId } from "./sprites";
 import type {
@@ -264,8 +263,6 @@ export type Action =
   | { type: "seenEnding" }
   // The name egg's card has been read.
   | { type: "seeNameEgg" }
-  // Story mode: on from the chapter's scene.
-  | { type: "storyNext" }
   // Leader mode: send a villager to work at a building; strike a raider.
   | { type: "leaderAssign"; tileId: number; who: string }
   | { type: "leaderStrike" }
@@ -370,8 +367,6 @@ export interface NewGameOptions {
   lastNameEgg?: string | null;
   // Speedrun: a real-time timer, no tutorial, no Elder Ama, no secret names.
   speedrun?: boolean;
-  // Story mode: The Ember Keepers (story.ts).
-  story?: boolean;
   // Leader mode: walk the island in first person.
   leader?: boolean;
   // Multiplayer: everyone in a room plays the same island (the room's seed).
@@ -396,9 +391,9 @@ export function newGame(
   options: NewGameOptions = {},
 ): GameState {
   const seed = options.seed ?? Math.floor(Math.random() * 1e9);
-  // A new endless world every game; the story, multiplayer and Build to Last
-  // keep the classic map, where everyone needs the same geography.
-  const classic = !!(options.story || options.mp || options.mode);
+  // A new endless world every game; multiplayer and Build to Last keep the
+  // classic map, where everyone needs the same geography.
+  const classic = !!(options.mp || options.mode);
   const made: { tiles: Tile[]; startTile: number; world?: GameState["world"] } = classic ? generateMap(seed) : generateWorld(seed);
   const { tiles, startTile, world } = made;
   // A name egg (not in multiplayer): blessed, or cursed if it was used last time too.
@@ -449,8 +444,7 @@ export function newGame(
       `${cleanNation(options.nation)} gather on the shores of ${world ? homeName(world.seed) : "Westmarch"}.`,
     ],
     ...(nameEgg ? { nameEgg } : {}),
-    ...(options.speedrun && !options.dev && !options.story && options.mode !== "general" && options.mode !== "free" ? { speedrun: { start: Date.now(), splits: [] } } : {}),
-    ...(options.story ? { story: { chapter: 0, scene: "intro" as const, done: [] } } : {}),
+    ...(options.speedrun && !options.dev && options.mode !== "general" && options.mode !== "free" ? { speedrun: { start: Date.now(), splits: [] } } : {}),
     ...(options.leader ? { leader: true } : {}),
   };
   state.forestBaseline = forestGrowthNearHome(state);
@@ -7080,7 +7074,6 @@ export function reducer(state: GameState, action: Action): GameState {
   const guideBuild = next.mode === "last" ? LAST_TUTORIAL[next.lastStep ?? LAST_TUTORIAL.length]?.build : undefined;
   if (action.type === "place" && guideBuild && action.buildingId === guideBuild && next !== state) next = lastStepDone(next, next.lastStep!);
   if (next.speedrun && !next.speedrun.end) next = speedrunStep(state, next);
-  if (next.story && !next.story.scene) next = storyStep(next);
   return awardXp(state, next.coach ? advanceCoach(next) : next);
 }
 
@@ -7228,7 +7221,7 @@ function passLaw(state: GameState, law: LawId): GameState {
 // new one (we vote too, if we joined: the game waits for us). Standing warms
 // or cools every member, and a low-income member gets a little aid.
 function updateCouncil(state: GameState): GameState {
-  if (!state.kingdoms || state.era < COUNCIL.era || state.mp || state.story || state.mode === "last" || state.tutorialStep < TUTORIAL.length) return state;
+  if (!state.kingdoms || state.era < COUNCIL.era || state.mp || state.mode === "last" || state.tutorialStep < TUTORIAL.length) return state;
   let next = state;
   const log: string[] = [];
   if (!next.council) {
@@ -7316,52 +7309,6 @@ function speedrunStep(prev: GameState, next: GameState): GameState {
   if (next.finished && !prev.finished) speedrun = { ...speedrun, end: now };
   const quiet = next.lesson || next.cutscene ? { lesson: null, cutscene: null } : {};
   return speedrun === run && !next.lesson && !next.cutscene ? next : { ...next, ...quiet, speedrun };
-}
-
-// Story mode: has this objective been met?
-export function storyObjectiveDone(state: GameState, o: Objective): boolean {
-  const counts = countBuildings(state);
-  switch (o.kind) {
-    case "have":
-      return (Array.isArray(o.building) ? o.building : [o.building]).reduce((n, b) => n + (counts[b] ?? 0), 0) >= o.amount;
-    case "researched":
-      return state.researched.includes(o.id);
-    case "population":
-      return state.population >= o.amount;
-    case "stored":
-      return state.resources[o.resource] >= o.amount;
-    case "meter":
-      return state.meters[o.key] >= o.min;
-    case "soldiers":
-      return state.soldiers >= o.amount;
-    case "flag":
-      return !!state[o.flag];
-    case "landmark":
-      return landmarkDone(state);
-    case "water":
-      return waterSupply(state) >= Math.floor(state.population);
-    case "friendly":
-      return Object.values(state.kingdoms ?? {}).some((k) => !k.conquered && moodOf(k.mood) === "friendly");
-    case "space":
-      return spaceDone(state, o.id);
-  }
-}
-
-// The chapter's objectives met: its reward, and its closing scene (or, for the
-// last chapter, the Ark's own ending).
-function storyStep(state: GameState): GameState {
-  const story = state.story!;
-  const chapter = CHAPTERS[story.chapter];
-  if (!chapter || !chapter.objectives.every((o) => storyObjectiveDone(state, o))) return state;
-  const resources = { ...state.resources };
-  for (const [k, v] of Object.entries(chapter.reward ?? {})) resources[k as keyof Resources] += v ?? 0;
-  const more = !!CHAPTERS[story.chapter + 1];
-  return {
-    ...state,
-    resources,
-    story: { chapter: chapter.outro ? story.chapter : story.chapter + 1, scene: chapter.outro ? "outro" : more ? "intro" : null, done: [...story.done, story.chapter] },
-    log: [`Chapter complete: ${chapter.title}.`, ...state.log].slice(0, 30),
-  };
 }
 
 // How long a speedrun has taken (ms), or took.
@@ -9001,15 +8948,6 @@ function step(state: GameState, action: Action): GameState {
       return state;
     }
 
-    case "storyNext": {
-      const story = state.story;
-      if (!story?.scene) return state;
-      if (story.scene === "intro") return { ...state, story: { ...story, scene: null } };
-      // After a chapter's closing scene, the next chapter begins with its own.
-      const chapter = story.chapter + 1;
-      return { ...state, story: { ...story, chapter, scene: CHAPTERS[chapter] ? "intro" : null } };
-    }
-
     case "seeNameEgg":
       return state.nameEgg && !state.nameEgg.seen ? { ...state, nameEgg: { ...state.nameEgg, seen: true } } : state;
 
@@ -9374,6 +9312,8 @@ export function loadGame(): GameState | null {
     const parsed = JSON.parse(raw) as GameState;
     if (parsed.version !== SAVE_VERSION) return null;
     markSeal(parsed, localStorage.getItem(SEAL_KEY));
+    // Story mode is gone: a story save plays on as an ordinary game.
+    delete (parsed as { story?: unknown }).story;
     // Mountains used to be tall pillars; older saves keep the new, lower base.
     for (const t of parsed.tiles) if (t.terrain === "mountain") t.height = cutHeight(t);
     // Saves from before spearmen: Hunting Spears used to arm every warrior.

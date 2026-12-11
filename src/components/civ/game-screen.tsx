@@ -22,7 +22,6 @@ import { Debrief, GoalLine, LastIntro, LastTutorialPanel, NextEraPrompt } from "
 import { DiscoveryScene } from "./hud/discovery-scene";
 import { FinalEnding } from "./hud/final-ending";
 import { NameEggCard } from "./hud/name-egg-card";
-import { StoryPanel, StoryScene } from "./hud/story";
 import { LeaderHud } from "./hud/leader-hud";
 import { resetLeader, useLeader } from "./world/leader";
 import { Letterbox, useShot } from "./hud/letterbox";
@@ -126,7 +125,6 @@ function Hud({ onRestart, match }: { onRestart: () => void; match: Match | null 
               {/* 4. The worst warning (others behind a +N chip). */}
               <Warnings />
               {/* 5. Where we're going (with the Ask Elder Ama button). */}
-              <StoryPanel />
               <GoalLine />
             </>
           )}
@@ -165,7 +163,6 @@ function Hud({ onRestart, match }: { onRestart: () => void; match: Match | null 
       <CommandBattle />
       <NameEggCard />
       <LeaderHud />
-      <StoryScene />
       <Letterbox />
       <BattleCamera />
       <BattleBar />
@@ -272,8 +269,7 @@ export function GameScreen() {
         }}
         onStart={(culture: CultureId, difficulty: DifficultyId, options?: NewGameOptions) => {
           clearSave();
-          // Story mode tells its own beginning.
-          setIntro(!options?.dev && !options?.mode && !options?.story);
+          setIntro(!options?.dev && !options?.mode);
           // Leader mode starts in first person, beside the fire; any other game on the map.
           resetLeader(options?.leader ? "fp" : "map");
           // Name eggs: the same one twice in a row and the second game is cursed.

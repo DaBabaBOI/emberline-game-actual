@@ -3,11 +3,9 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { DiscoveryScene as Scene, SceneSky } from "@/game/content";
 import { WALKS, fxNow, iconsOf, poseNow, scriptFor, type FxKind, type SceneFx, type SceneScript } from "@/game/scenes";
-import { CAST, type Speaker } from "@/game/story";
 import type { IconId } from "@/game/sprites";
 import { PixelIcon } from "@/components/civ/pixel-icon";
 import { useHoldWorld } from "@/components/civ/cutscene/active";
-import { cn } from "@/lib/utils";
 
 // The pixel-art cutscenes (Menu > Graphics > Cutscenes: Pixel): the flat
 // scenes of drawn icons the game had before its cutscenes went 3D. Some
@@ -122,63 +120,6 @@ export function PixelDiscoveryStage({ id, scene, lines, era, name, onAdvance }: 
       <span key={`${id}-${lines}`} className="scene-beat-wash pointer-events-none absolute inset-0" aria-hidden="true" />
       </span>
     </button>
-  );
-}
-
-// ---- Story mode -----------------------------------------------------------------
-
-const BACKDROPS: { sky: string; ground: string; hills: string; skyline: IconId[] }[] = [
-  { sky: "linear-gradient(#f6b58c, #fbe3b8 70%)", ground: "#7cae4c", hills: "#5b8f3a", skyline: ["sapling", "campfire", "hut", "sapling"] },
-  { sky: "linear-gradient(#7cc4ee, #d6f0fb 75%)", ground: "#a7b85a", hills: "#86a04a", skyline: ["wheat", "bricks", "well", "wheat"] },
-  { sky: "linear-gradient(#e9c27a, #fbe9c4 75%)", ground: "#b8a46a", hills: "#9c8a52", skyline: ["column", "aqueduct", "insula", "baths"] },
-  { sky: "linear-gradient(#6b4a8a, #e98b5a 80%)", ground: "#5f8a3e", hills: "#3f6a2e", skyline: ["windmill", "castle", "church", "boat"] },
-  { sky: "linear-gradient(#5c544c, #b9ab98 80%)", ground: "#6a6a5a", hills: "#4f4f44", skyline: ["factory", "train", "powerplant", "turbine"] },
-  { sky: "linear-gradient(#123a52, #6fc3d6 80%)", ground: "#4f9a5a", hills: "#3a7a46", skyline: ["solar", "arcology", "rocket", "turbine"] },
-];
-
-// The stage of a story scene, drawn flat: the era behind (its sky, hills and
-// skyline), and the characters in front, whoever speaks stepping up.
-export function PixelStoryStage({ era, cast, speaker }: { era: number; cast: Speaker[]; speaker: Speaker }) {
-  useHoldWorld();
-  const backdrop = BACKDROPS[Math.min(era, BACKDROPS.length - 1)];
-  return (
-    <div className="absolute inset-0" style={{ background: backdrop.sky }}>
-      <div className="absolute inset-x-[-5%] bottom-[22%] h-[30%] rounded-t-[50%]" style={{ background: backdrop.hills }} />
-      <div className="absolute inset-x-0 bottom-[44%] flex justify-around px-[8%] opacity-60" style={{ filter: "saturate(0.6)" }}>
-        {backdrop.skyline.map((icon, i) => (
-          <PixelIcon key={i} name={icon} size={56} />
-        ))}
-      </div>
-      <div className="absolute inset-x-0 bottom-0 h-[24%]" style={{ background: backdrop.ground }} />
-      {/* The characters: whoever speaks steps forward. */}
-      <div className="absolute inset-x-0 bottom-[6%] flex items-end justify-center gap-6 md:gap-14">
-        {cast.map((who) => {
-          const c = CAST[who];
-          const speaking = who === speaker;
-          return (
-            // The step in (story-actor) and the step up (scale) are separate,
-            // so one never snaps the other.
-            <div key={who} className="story-actor">
-              <div className={cn("flex flex-col items-center transition-all duration-300", speaking ? "scale-110 opacity-100" : "scale-90 opacity-60 grayscale-[40%]")}>
-                <span className="relative block">
-                  <span className={cn("block", speaking && "scene-bob")}>
-                    <PixelIcon name={c.icon as IconId} size={104} />
-                  </span>
-                  {c.badge && (
-                    <span className="absolute -right-3 bottom-2">
-                      <PixelIcon name={c.badge as IconId} size={40} />
-                    </span>
-                  )}
-                </span>
-                <span className="font-pixel mt-1 px-2 text-sm font-semibold" style={{ background: c.color }}>
-                  {c.name}
-                </span>
-              </div>
-            </div>
-          );
-        })}
-      </div>
-    </div>
   );
 }
 

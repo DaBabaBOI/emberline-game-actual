@@ -152,7 +152,7 @@ export const LEVELS: Record<IncomeLevel, { name: string; short: string; colour: 
 };
 
 // Whether the town has an economy to run yet.
-export const hasEconomy = (state: GameState) => state.era >= ECONOMY.era && state.mode !== "last" && !state.mp && !state.story;
+export const hasEconomy = (state: GameState) => state.era >= ECONOMY.era && state.mode !== "last" && !state.mp;
 
 // The day's wages: what everyone is owed (more each era: there is more to buy).
 export function wageBill(state: GameState) {
