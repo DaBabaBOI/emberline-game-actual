@@ -970,9 +970,12 @@ function updateGeneral(state: GameState): GameState {
     next = { ...next, general: { ...gen, threatened: true }, log: [`King ${gen.king} speaks of the dungeon, and of the headsman. Win him a battle, fast, and mind your words.`, ...next.log].slice(0, 30) };
   } else if (gen.threatened && gen.favour >= GENERAL.temper.threat + 10) next = { ...next, general: { ...gen, threatened: false } };
   gen = next.general!;
+  // Out of all patience: the cells (the third time, for good).
   if (gen.favour <= 0) {
-    const lost: GameState = { ...next, phase: "gameover", lostTo: "dungeon", log: [`King ${gen.king} has lost all patience. You are thrown in the dungeon, and a new general takes your place.`, ...next.log].slice(0, 30) };
-    return { ...lost, debrief: makeDebrief(lost, "loss") };
+    const cellsWhy = `King ${gen.king} has lost all patience with you.`;
+    const jail = jailed(next, cellsWhy);
+    if (jail.phase !== "playing" || !jail.general) return jail;
+    return { ...jail, general: rebuke(jail, jail.general, 0, "You lost all patience with the General and threw them in the cells for a while", "Guards! Take the General to the cells. Perhaps a few days in the dark will teach some respect.") };
   }
   return next;
 }
@@ -1028,36 +1031,41 @@ function executed(state: GameState, line: string): GameState {
 }
 
 // Thrown in the cells: favour, drill and some soldiers lost, this payday's
-// pay kept. The third time, the cells are where you stay.
+// pay kept. Only the third time are the cells where you stay: the first two
+// times you are let out, and his temper has cooled a little (favour never
+// stays below a little above the line where an insult means the headsman).
 export function jailed(state: GameState, why: string): GameState {
   const g = state.general;
   if (!g || state.phase !== "playing" || state.finished) return state;
   const cells = (g.cells ?? 0) + 1;
-  if (cells >= 3 || g.favour + tempered(state, GENERAL.cells.favour) <= 0) {
+  if (cells >= 3) {
     const lost: GameState = {
       ...state,
       phase: "gameover",
       lostTo: "dungeon",
       general: { ...g, cells, favour: 0 },
-      log: [`${why} ${cells >= 3 ? "The third time in the cells" : "Out of all patience"}, King ${g.king} has the key thrown away. A new general takes your place.`, ...state.log].slice(0, 30),
+      log: [`${why} The third time in the cells, King ${g.king} has the key thrown away. A new general takes your place.`, ...state.log].slice(0, 30),
     };
     return { ...lost, debrief: makeDebrief(lost, "loss") };
   }
   const C = GENERAL.cells;
   const gone = state.soldiers ? Math.max(1, Math.round(state.soldiers * C.desert)) : 0;
   const after = loseSoldiers(state, gone);
+  const floor = Math.min(60, kingMood(state).treason + C.floor);
   return {
     ...after,
     general: {
       ...g,
       cells,
       rudeRun: 0,
-      favour: clampFavour(g.favour + tempered(state, C.favour)),
+      sweet: 0,
+      threatened: false,
+      favour: clampFavour(Math.max(floor, g.favour + tempered(state, C.favour))),
       drill: Math.max(0, (g.drill ?? 0) - C.drill),
       paidAt: state.tick,
     },
     log: [
-      `${why} Guards drag you to the cells. You are let out days later: the King keeps this payday's pay, the army has lost its edge${gone ? `, and ${gone} soldier${gone === 1 ? "" : "s"} went home` : ""}. ${cells === 2 ? "Once more, and you stay there." : ""}`.trim(),
+      `${why} Guards drag you to the cells. You are let out days later: the King keeps this payday's pay, the army has lost its edge${gone ? `, and ${gone} soldier${gone === 1 ? "" : "s"} went home` : ""}. ${cells === 2 ? "Once more, and you stay there." : "The third time, you stay there."}`.trim(),
       ...state.log,
     ].slice(0, 30),
   };

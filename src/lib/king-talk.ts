@@ -8,6 +8,7 @@
 import { GENERAL, formatYear } from "@/game/content";
 import { archersOf, generalOrder, kingMood, kingTone, kingdomArmy, kingdomName, mercsOf, orderDueIn, orderReward, petitionOf, ridersOf, titleName, warshipsOf } from "@/game/engine";
 import type { GameState, KingdomId } from "@/game/types";
+import { isSwearing } from "@/game/swears";
 import { isOffensive } from "./names";
 import { PUBLISHABLE_KEY, SUPABASE_URL } from "./online";
 
@@ -85,8 +86,10 @@ async function ask(body: object): Promise<Response> {
 export type KingSentence = "cells" | "execute" | "swore";
 export type KingReply = { line: string; offline: boolean; verdict?: number; sentence?: KingSentence };
 
-const CONDITIONAL = /\b(if|unless|next time|one more|once more|or else|or i|or you|dare|before i|should you|lest|careful|consider|warn|warning|would|could)\b/i;
-const CELLS = /(guards?\b[^.!?]*\b(take|seize|drag|throw|arrest|lock|remove|escort|haul)\b)|(\b(to|in|into)\s+the\s+(dungeons?|cells?|dark cells|stocks|tower)\b)|(\bthrow(n)?\b[^.!?]*\b(dungeons?|cells?)\b)/i;
+// A threat, not an order: "if you...", "one more word and...", "the guards
+// will...", "you may yet see the cells". Only orders are carried out.
+const CONDITIONAL = /\b(if|unless|next time|one more|once more|another|again|or else|or i|or you|or the|or my|dare|before i|should you|lest|careful|consider|warn|warning|would|could|will|shall|going to|may|might|perhaps|soon|yet|test|tempt|risk|until you|keep this up|keep it up|continue)\b|'ll\b|\?/i;
+const CELLS = /(guards?\b[^.!?]*\b(take|seize|drag|throw|arrest|lock|remove|escort|haul)\b)|(^\W*(now\s+)?(take|seize|drag|throw|arrest|lock|haul)\s+(him|her|them|the general|this (one|fool|traitor|wretch))\b)|(\b(to|in|into)\s+the\s+(dungeons?|cells?|dark cells|stocks|tower)\b)|(\bthrow(n)?\b[^.!?]*\b(dungeons?|cells?)\b)/i;
 const DEATH = /\b(execute|executed|execution|headsman|behead|beheaded|gallows|to the block|off with (his|her|their|your|the general's) head)\b/i;
 // The sentence in what he said, when his AI didn't tag it (an older Edge
 // Function): an order, not a threat ("if you...").
@@ -129,7 +132,16 @@ export async function talkToKing(
   // when the General gave him cause.
   const tone = say ? kingTone(say) : "plain";
   const cause = tone === "insult" || tone === "insolent" || tone === "rude" || (state.general?.favour ?? 50) < 35;
-  const read = (line: string) => (cause ? sentenceIn(line) : undefined);
+  // A sentence his AI tagged is carried out only when the General gave him
+  // cause and his words really order it (a threat, tagged or not, is only a
+  // threat). Swearing is caught by the game itself before he answers.
+  const carried = (tag: KingSentence | undefined, line: string): KingSentence | undefined => {
+    if (!cause) return undefined;
+    const order = sentenceIn(line);
+    if (!order) return undefined;
+    if (tag === "swore") return isSwearing(say) ? "swore" : order;
+    return tag === "cells" ? "cells" : order;
+  };
   if (say && isOffensive(say)) return { line: pick(["Guards! Off with the General's head!", "Such filth in my hall? Headsman!"], said), offline: true, sentence: "swore" };
   if (asked >= MAX_KING_ASKS) return own();
   const recent = history.filter((l) => l.who !== "court").slice(-10);
@@ -142,7 +154,7 @@ export async function talkToKing(
         kingKnown = true;
         if (data.answer) {
           const r = readReply(data.answer);
-          if (r.line) return { ...r, offline: false, sentence: r.sentence ?? read(r.line) };
+          if (r.line) return { ...r, offline: false, sentence: carried(r.sentence, r.line) };
         }
       } else if (res.status === 400 || res.status === 404) kingKnown = false;
       else throw new Error(String(res.status));
@@ -160,7 +172,7 @@ export async function talkToKing(
       const data = (await res.json()) as { answer?: string };
       if (data.answer) {
         const line = data.answer.replace(/\bChief\b/g, "General");
-        return { line, offline: false, sentence: read(line) };
+        return { line, offline: false, sentence: carried(undefined, line) };
       }
     }
     throw new Error("empty");

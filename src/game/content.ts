@@ -4567,7 +4567,9 @@ export const GENERAL = {
   late: { favour: -8, again: 0.8, least: 350 },
   titheOver: 600,
   // The cells: favour, drill and soldiers lost, and the pay he keeps.
-  cells: { favour: -10, drill: 15, desert: 0.1 },
+  // floor: after a stint in the cells his favour is at least this much above
+  // the line where an insult gets you executed (his temper cools a little).
+  cells: { favour: -10, drill: 15, desert: 0.1, floor: 5 },
   // What you can ask him for in an audience: how often (ticks), and what each
   // case gets, by how well you argue it (0: badly or rudely ... 3: very well).
   petitions: [
