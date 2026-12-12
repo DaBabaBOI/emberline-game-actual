@@ -1020,7 +1020,7 @@ export function kingTone(text: string): KingTone {
   if (has(INSOLENT) || (words.length <= 3 && has(SHORT_NO))) return "insolent";
   if (has(["give me", "pay me", "more money", "more gold", "more coins", "more florins", "i want", "i demand", "you owe", "hurry up", "now now", "gimme"])) return "rude";
   if (has(FLATTER)) return "flatter";
-  if (has(["won", "win", "victory", "victories", "beat", "smashed", "crushed", "conquered", "bravely", "triumph", "routed"])) return "boast";
+  if (has(["won", "victory", "victories", "beat", "smashed", "crushed", "conquered", "bravely", "triumph", "routed"])) return "boast";
   if (has(["majesty", "my king", "my lord", "sire", "honour", "honor", "serve", "loyal", "thank", "thanks", "please", "humbly", "grace", "glory", "forgive", "sorry", "apologise", "apologize"])) return "respect";
   return "plain";
 }

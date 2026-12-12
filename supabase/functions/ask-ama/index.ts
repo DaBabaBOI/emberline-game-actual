@@ -67,7 +67,7 @@ Rules:
 // how well it was argued, and the game grants it by that.
 const PETITION = `
 THE GENERAL IS MAKING A REQUEST: %s.
-Judge how well they argued it: respect, good reasons, and whether the facts of the war back them up (a General who is losing, idle or rude deserves less). Answer in character, saying yes, a little, or no. Then, on a new line, write VERDICT: and a number: 0 (refused: rude, insolent or no case at all), 1 (a weak case: a little), 2 (a good case), 3 (an excellent case: respectful, clever and backed by victories).`;
+Judge how well they argued it: respect, good reasons, and whether the facts of the war back them up (a General who is losing, idle or rude deserves less). Answer in character, saying yes, a little, or no. Then, on a new line, write VERDICT: and a number: 0 (refused: rude, insolent or no case at all), 1 (a weak case: a little), 2 (a good case), 3 (an excellent case: respectful, clever and backed by victories). After that, on its own last line, write JUDGE: as always (a polite, reasoned request is RESPECT, not BOAST).`;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -225,6 +225,7 @@ Deno.serve(async (req) => {
         judge = answer.match(/\bJUDGE:?\s*\**\s*([A-Za-z]+)/i)?.[1]?.toLowerCase();
         answer = answer.replace(/\**\s*JUDGE:?[^\n]*/gi, "").trim();
       }
+      if (king) console.log("King judged", judge ?? "(no judgement)", model);
       if (answer) return json(judge ? { answer, judge } : { answer });
       console.error("Gemini gave no answer", model, JSON.stringify(data).slice(0, 300));
     } catch (e) {
