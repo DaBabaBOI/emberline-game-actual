@@ -30,17 +30,6 @@ const QUICK = [
 
 const BAD: KingTone[] = ["curse", "insult", "insolent", "rude"];
 
-// Kind words that moved him (or flattery he has had too much of): told to
-// him, so his reply fits what his favour did.
-function pleased(tone: KingTone, before: GameState, heard: GameState): string | undefined {
-  const change = (heard.general?.favour ?? 0) - (before.general?.favour ?? 0);
-  if (tone === "flatter" && change > 0) return "The General's praise pleases you. Let it show warmly in your answer, then speak of the war.";
-  if (tone === "flatter" && change < 0) return "The General keeps flattering you and you are sick of it. Wave the honey away, irritated.";
-  if ((tone === "respect" || tone === "boast") && change > 0) return "The General's words please you. Let it show in your answer.";
-  if (tone === "boast" && change < 0) return "The General boasts of victories you have heard nothing of. Be scornful.";
-  return undefined;
-}
-
 export function throneMood(state: GameState): ThroneMood {
   const g = state.general;
   if (!g) return "calm";
@@ -121,35 +110,39 @@ export function KingAudience() {
     const text = typed || (pid ? (petitionOf(pid)?.say ?? "") : "");
     if (!text) return;
     setChosen(null);
-    const before = latest.current;
     const history = lines;
-    const tone = kingTone(text);
-    // What the words do (worked out here too, to know at once if they're fatal).
-    const heard = kingHears(before, text);
-    const ended = heard.phase !== "playing";
-    const jailed = !ended && (heard.general?.cells ?? 0) > (before.general?.cells ?? 0);
-    if (!ended) dispatch({ type: "kingWords", text });
-    const court = heard.log[0] !== before.log[0] && !ended ? heard.log[0] : null;
-    setLines((l) => [...l, { who: "general", text: tone === "curse" ? "(something unrepeatable)" : text }, ...(court && !jailed ? [{ who: "court" as const, text: court }] : [])]);
+    const swore = kingTone(text) === "curse";
+    setLines((l) => [...l, { who: "general", text: swore ? "(something unrepeatable)" : text }]);
     setWaiting(true);
-    const event =
-      tone === "curse"
-        ? "The General just swore at you, in your own throne room. Order their execution."
-        : ended
-          ? "The General insulted you, and you are sick of them. Order their execution."
-          : jailed
-            ? "The General has been insolent to you once too often. Order the guards to throw them in the cells, now."
-            : BAD.includes(tone)
-              ? "You are angry. Warn the General sharply if you like, but give no order to punish them yet: this time it is only a warning."
-              : pleased(tone, before, heard);
-    const reply = await talkToKing(tone === "curse" ? "(the General swears at you)" : text, history, heard, asks, { petition: pid && !ended && !jailed ? pid : undefined, event });
+    // His AI hears the words first and judges them as a person would (polite
+    // disagreement is not rudeness; mocking his orders is). Swearing is caught
+    // by the game at once. Offline, the game reads the words itself.
+    const reply = await talkToKing(swore ? "(the General swears at you)" : text, history, latest.current, asks, {
+      petition: pid && !swore ? pid : undefined,
+      event: swore ? "The General just swore at you, in your own throne room. Order their execution." : undefined,
+    });
     if (!reply.offline) setAsks((n) => n + 1);
     setOffline(reply.offline);
+    const before = latest.current;
+    const tone: KingTone = swore ? "curse" : (reply.tone ?? kingTone(text));
+    // What his judgement does to his favour (and whether it is fatal).
+    const heard = kingHears(before, text, tone);
+    const ended = heard.phase !== "playing";
+    const jailed = !ended && (heard.general?.cells ?? 0) > (before.general?.cells ?? 0);
+    if (!ended) dispatch({ type: "kingWords", text, tone });
+    const court = heard.log[0] !== before.log[0] && !ended && !jailed ? heard.log[0] : null;
     const extra: KingLine[] = [];
+    let line = reply.line;
     let doom: Fate | null = null;
-    if (ended) doom = { kind: heard.lostTo === "treason" ? "execute" : "cells", final: true, commit: () => dispatch({ type: "kingWords", text }) };
-    else if (jailed) doom = { kind: "cells", final: false, commit: () => {} };
-    else if (reply.sentence) {
+    if (ended) {
+      // Executed (or the cells for good): if his words did not say so, he says it now.
+      const execute = heard.lostTo === "treason";
+      if (!swore && reply.sentence !== (execute ? "execute" : "cells")) line += execute ? " Guards! Take the General to the headsman!" : " Guards! Take the General to the cells, and lose the key.";
+      doom = { kind: execute ? "execute" : "cells", final: true, commit: () => dispatch({ type: "kingWords", text, tone }) };
+    } else if (jailed) {
+      if (reply.sentence !== "cells") line += " Enough! Guards, take the General to the cells!";
+      doom = { kind: "cells", final: false, commit: () => {} };
+    } else if (reply.sentence) {
       // The King's own words pass a sentence: it is carried out.
       const kind = reply.sentence;
       const after = kingSentence(heard, kind);
@@ -164,7 +157,7 @@ export function KingAudience() {
       dispatch({ type: "petition", id: pid, quality: q });
       if (after.log[0] !== heard.log[0]) extra.push({ who: "court", text: after.log[0] });
     }
-    setLines((l) => [...l, { who: "king", text: reply.line }, ...extra]);
+    setLines((l) => [...l, ...(court ? [{ who: "court" as const, text: court }] : []), { who: "king", text: line }, ...extra]);
     setWaiting(false);
     if (doom) {
       setFateStep(0);
