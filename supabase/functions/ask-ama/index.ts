@@ -200,7 +200,9 @@ Deno.serve(async (req) => {
         method: "POST",
         headers: { "Content-Type": "application/json", "x-goog-api-key": KEY },
         body: request,
-        signal: AbortSignal.timeout(PER_MODEL_MS),
+        // The King and villagers are talked to face to face: a model that is
+        // slow today gets less time before the next is tried.
+        signal: AbortSignal.timeout(villager || king ? 4500 : PER_MODEL_MS),
       });
       if (!res.ok) {
         last = res.status;
