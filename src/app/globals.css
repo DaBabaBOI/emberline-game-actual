@@ -1080,6 +1080,12 @@ button {
   100% { background: rgba(255, 244, 214, 0); }
 }
 .cine-flash { animation: cine-flash 0.5s ease-out both; }
+/* A hard cut to black that clears to the next scene. */
+@keyframes cine-cut {
+  0%, 35% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.cine-cut { animation: cine-cut 0.9s ease-in both; }
 @keyframes cine-moment-text {
   0% { opacity: 0; letter-spacing: 0.6em; transform: scale(1.15); }
   25% { opacity: 1; }

@@ -7,6 +7,12 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-12",
+    items: [
+      "The King's threats are only threats now: when he warns you (\"one more word and the guards will...\"), nothing happens. Only when he actually orders it are you thrown in the cells. The first two times you are let out (his temper cools a little while you sit in the dark); only the third time do you stay there. Running out of his patience completely also lands you in the cells, not straight out of the game. The cell scene shows properly now (a hard cut to the dungeon, the barred door slams shut and the guard walks off), and the King's angry messages wait until a battle or film shot is over, so you actually see them.",
+    ],
+  },
+  {
     date: "2026-12-11",
     items: [
       "Talking to the King now takes you into his throne room: you walk in past the torches and banners, and he sits on his throne with his guards. He leans back when pleased, leans forward when cross and stands when furious, and the guards step forward as his anger grows. What you say really counts now: swear at him and the guards drag you off to the headsman on the spot; insults and insolence anger him more each time in a row, and enough of them gets you thrown in the cells (he keeps your pay, the army loses its edge, and the third time you stay there). When he orders you to the dungeon in his own words, it happens. Flattery pleases him (but not too much in a row), and you can ask him for things: gold, soldiers from his guard, more time or a bigger reward for his order, a title, a royal marriage alliance, mercy, or a reward for news of a victory. How well you argue decides what you get. He no longer repeats himself either.",

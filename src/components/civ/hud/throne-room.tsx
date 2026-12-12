@@ -276,12 +276,15 @@ function Camera({ skip, fate, mood }: { skip: boolean; fate: ThroneFate; mood: T
 // A cell in the dungeon (only built when the General is thrown in one).
 function Dungeon({ fast }: { fast: boolean }) {
   const door = useRef<Group>(null);
+  const guard = useRef<Group>(null);
   const t0 = useRef<number | null>(null);
   useFrame(({ clock }) => {
     if (t0.current === null) t0.current = clock.elapsedTime;
     const f = clock.elapsedTime - t0.current;
+    // Swung open into the passage, then slammed shut on its hinge.
     const shut = MathUtils.smoothstep(f, FATE.slam - 0.35, FATE.slam);
-    if (door.current) door.current.position.x = MathUtils.lerp(1.3, 0, shut);
+    if (door.current) door.current.rotation.y = MathUtils.lerp(-1.75, 0, shut);
+    if (guard.current) guard.current.position.x = MathUtils.lerp(-0.2, 0.9, MathUtils.smoothstep(f, FATE.slam, FATE.slam + 0.8));
   });
   const bars = (n: number, from: number) =>
     Array.from({ length: n }, (_, i) => (
@@ -331,13 +334,35 @@ function Dungeon({ fast }: { fast: boolean }) {
           <boxGeometry args={[3.8, 0.1, 0.1]} />
           <meshStandardMaterial color="#3a3f45" metalness={0.7} />
         </mesh>
-        <group ref={door} position={[1.3, 0, 0.12]}>
-          {bars(4, -0.4)}
-          <mesh position={[0, 1.4, 0]}>
-            <boxGeometry args={[1.05, 0.08, 0.06]} />
-            <meshStandardMaterial color="#3a3f45" metalness={0.7} />
-          </mesh>
+        {/* The door fills the gap between the fixed bars (x -0.53 to 1.27), hinged on its left */}
+        <group ref={door} position={[-0.53, 0, 0.08]} rotation={[0, -1.75, 0]}>
+          {bars(7, 0.13)}
+          {[0.35, 1.4, 2.5].map((y) => (
+            <mesh key={y} position={[0.9, y, 0]}>
+              <boxGeometry args={[1.8, 0.08, 0.06]} />
+              <meshStandardMaterial color="#3a3f45" metalness={0.7} />
+            </mesh>
+          ))}
         </group>
+      </group>
+      {/* The guard who threw you in, walking off down the passage */}
+      <group ref={guard} position={[-0.2, 0, 3.3]}>
+        <mesh position={[0, 0.85, 0]}>
+          <boxGeometry args={[0.5, 1.1, 0.3]} />
+          <meshStandardMaterial color="#6b1f1f" roughness={0.9} />
+        </mesh>
+        <mesh position={[0, 1.6, 0]}>
+          <sphereGeometry args={[0.2, 10, 8]} />
+          <meshStandardMaterial color="#d8a982" />
+        </mesh>
+        <mesh position={[0, 1.75, 0]}>
+          <coneGeometry args={[0.24, 0.3, 8]} />
+          <meshStandardMaterial color="#8d939a" metalness={0.6} roughness={0.4} />
+        </mesh>
+        <mesh position={[0.32, 1.1, 0]}>
+          <cylinderGeometry args={[0.025, 0.025, 2.2, 5]} />
+          <meshStandardMaterial color="#5a4632" />
+        </mesh>
       </group>
       {/* A torch in the passage outside */}
       <mesh position={[1.4, 2.1, 3.6]}>

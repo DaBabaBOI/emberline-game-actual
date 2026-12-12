@@ -14,7 +14,8 @@ import { kingHears, kingSentence, kingTone, petition, petitionError, petitionOf,
 import type { GameState } from "@/game/types";
 import { useGame } from "@/components/civ/game-provider";
 import { PixelIcon } from "@/components/civ/pixel-icon";
-import { useHoldWorld } from "@/components/civ/cutscene/active";
+import { useHoldWorld, useWorldHeld } from "@/components/civ/cutscene/active";
+import { useShot } from "./letterbox";
 import { useGraphics } from "@/lib/graphics";
 import { playSfx } from "@/lib/audio";
 import { MAX_KING_ASKS, kingGreeting, kingRebukes, talkToKing, type KingLine } from "@/lib/king-talk";
@@ -89,7 +90,7 @@ export function KingAudience() {
         playSfx("boom");
         setFateStep(1);
       }),
-      fate.kind === "cells" ? at(FATE.slam, () => playSfx("boom")) : at(FATE.dragEnd - 0.8, () => setFateStep(2)),
+      ...(fate.kind === "cells" ? [at(FATE.cut - 0.25, () => setFateStep(2)), at(FATE.slam, () => playSfx("boom"))] : [at(FATE.dragEnd - 0.8, () => setFateStep(2))]),
       at(fate.kind === "cells" ? FATE.slam + 0.9 : FATE.dragEnd + 0.4, () => {
         playSfx("dirge");
         setFateStep(3);
@@ -126,8 +127,10 @@ export function KingAudience() {
         : ended
           ? "The General insulted you, and you are sick of them. Order their execution."
           : jailed
-            ? "The General has been insolent to you once too often. Order the guards to throw them in the cells."
-            : undefined;
+            ? "The General has been insolent to you once too often. Order the guards to throw them in the cells, now."
+            : BAD.includes(tone)
+              ? "You are angry. Warn the General sharply if you like, but give no order to punish them yet: this time it is only a warning."
+              : undefined;
     const reply = await talkToKing(tone === "curse" ? "(the General swears at you)" : text, history, heard, asks, { petition: pid && !ended && !jailed ? pid : undefined, event });
     if (!reply.offline) setAsks((n) => n + 1);
     setOffline(reply.offline);
@@ -175,7 +178,9 @@ export function KingAudience() {
         <div className={cn("cine-bar cine-bar-top", (!entered || fate) && "cine-bar-wide")} />
         <div className={cn("cine-bar cine-bar-bottom", (!entered || fate) && "cine-bar-wide")} />
       </div>
-      {fate && fateStep >= 1 && fate.kind === "cells" && fateStep < 2 && <div className="pointer-events-none absolute inset-0 bg-black" style={{ animation: "cine-flash 0.6s ease-out reverse both" }} />}
+      {/* Seized: a flash. The cells: a hard cut to black, then the dungeon. */}
+      {fate && fateStep === 1 && <div className="cine-flash pointer-events-none absolute inset-0" />}
+      {fate && fateStep === 2 && fate.kind === "cells" && <div className="cine-cut pointer-events-none absolute inset-0 bg-black" />}
       {fate && fateStep >= 2 && fate.kind === "execute" && <div className="pointer-events-none absolute inset-0 bg-black transition-opacity duration-700" style={{ opacity: 0.92 }} />}
 
       {!entered && !fate && (
@@ -199,7 +204,7 @@ export function KingAudience() {
               ? `The guards drag you from King ${g.king}'s hall. A new general will fight his wars.`
               : fate.final
                 ? "Three times in the cells. This time the key is thrown away."
-                : `The King keeps this payday's pay, and the army loses its edge while you sit in the dark. ${(state.general?.cells ?? 0) >= 2 ? "Once more, and you stay here." : "The third time, you stay here."}`}
+                : `The King keeps this payday's pay, and the army loses its edge while you sit in the dark. ${(state.general?.cells ?? 0) >= 2 ? "Once more, and you stay here." : "You will be let out, but the third time, you stay here."}`}
           </div>
           <button type="button" onClick={endFate} className="cine-end-panel pixel-btn font-pixel mt-5 bg-amber-400 px-4 py-2 text-[#2b2119]" data-testid="king-fate-ok">
             {fate.final || fate.kind === "execute" ? "Accept your fate" : "Serve your time"}
@@ -310,9 +315,13 @@ export function KingAudience() {
 }
 
 // When he hears of something he doesn't like (a defeat, a missed deadline,
-// soldiers deserting), he says so on screen, in his own words.
+// soldiers deserting), he says so on screen, in his own words. It waits until
+// nothing else is on screen (a battle, a film shot, his throne room), asks his
+// AI for the words (a moment, with "..."), then stays a while; a click closes it.
 export function KingRebuke() {
   const { state, panel } = useGame();
+  const held = useWorldHeld();
+  const shot = useShot();
   const r = state.general?.rebuke;
   // Opening a saved game: what he said before isn't news.
   const [first] = useState(() => r?.n ?? 0);
@@ -323,32 +332,43 @@ export function KingRebuke() {
     latest.current = state;
   });
   const n = r && r.n > first ? r.n : 0;
+  const busy = held || !!shot || panel === "king" || !!state.raid || !!state.assault || !!state.event;
+  // His words, asked for as soon as he is displeased (ready by the time it shows).
   useEffect(() => {
     if (!n) return;
     const now = latest.current.general?.rebuke;
     if (!now) return;
-    playSfx("event");
     let alive = true;
+    const fallback = setTimeout(() => alive && setAi((a) => (a && a.n === n ? a : { n, line: now.line })), 6000);
     void kingRebukes(latest.current, now.why, now.line).then((line) => {
       if (alive) setAi({ n, line });
     });
-    const id = setTimeout(() => setGone(n), 10000);
     return () => {
       alive = false;
-      clearTimeout(id);
+      clearTimeout(fallback);
     };
   }, [n]);
-  if (!n || !r || gone >= n || !state.general || panel === "king") return null;
-  const line = ai && ai.n === n ? ai.line : r.line;
+  const visible = !!n && gone < n && !busy && !!state.general;
+  // Once it shows: a sound, and it stays 12 s from when his words arrive.
+  const ready = !!ai && ai.n === n;
+  useEffect(() => {
+    if (!visible || !ready) return;
+    playSfx("event");
+    const id = setTimeout(() => setGone(n), 12000);
+    return () => clearTimeout(id);
+  }, [visible, ready, n]);
+  if (!visible || !r || !state.general) return null;
   return (
-    <div className="pointer-events-auto fixed left-1/2 top-[14vh] z-[35] w-[min(92vw,460px)] -translate-x-1/2" data-testid="king-rebuke">
+    <div className="pointer-events-auto fixed left-1/2 top-[14vh] z-[45] w-[min(92vw,460px)] -translate-x-1/2" data-testid="king-rebuke">
       <button type="button" onClick={() => setGone(n)} className="pixel-panel cine-end-panel flex w-full items-start gap-2 border-red-800 bg-[#2b1414]/95 p-3 text-left text-amber-50">
         <PixelIcon name="crown" size={30} />
         <span className="min-w-0">
           <span className="font-pixel block text-sm font-semibold text-red-200">
             King {state.general.king} is displeased{r.change ? ` (favour ${r.change})` : ""}
           </span>
-          <span className="block text-sm italic">&ldquo;{line}&rdquo;</span>
+          <span className="block text-sm italic" data-testid="king-rebuke-line">
+            {ready ? <>&ldquo;{ai!.line}&rdquo;</> : <span className="talk-dots">The King speaks</span>}
+          </span>
         </span>
       </button>
     </div>
