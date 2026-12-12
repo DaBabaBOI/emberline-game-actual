@@ -366,7 +366,8 @@ export function KingRebuke() {
   if (!visible || !r || !state.general) return null;
   return (
     <div className="pointer-events-auto fixed left-1/2 top-[14vh] z-[45] w-[min(92vw,460px)] -translate-x-1/2" data-testid="king-rebuke">
-      <button type="button" onClick={() => setGone(n)} className="pixel-panel cine-end-panel flex w-full items-start gap-2 border-red-800 bg-[#2b1414]/95 p-3 text-left text-amber-50">
+      {/* The dark panel (the light one turned the red title pale pink on cream). */}
+      <button type="button" onClick={() => setGone(n)} style={{ borderColor: "#991b1b" }} className="pixel-panel-dark cine-end-panel flex w-full items-start gap-2 p-3 text-left">
         <PixelIcon name="crown" size={30} />
         <span className="min-w-0">
           <span className="font-pixel block text-sm font-semibold text-red-200">
