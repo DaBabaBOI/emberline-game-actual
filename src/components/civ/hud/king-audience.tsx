@@ -148,7 +148,9 @@ export function KingAudience() {
       const after = kingSentence(heard, kind);
       if (after !== heard) {
         const over = after.phase !== "playing";
-        doom = { kind: over && after.lostTo === "treason" ? "execute" : "cells", final: over, commit: () => dispatch({ type: "kingSentence", kind }) };
+        // Carried out once: now when you are let out again (serving your time
+        // only closes the scene), or when the scene ends when it is for good.
+        doom = { kind: over && after.lostTo === "treason" ? "execute" : "cells", final: over, commit: over ? () => dispatch({ type: "kingSentence", kind }) : () => {} };
         if (!over) dispatch({ type: "kingSentence", kind });
       }
     } else if (pid) {
