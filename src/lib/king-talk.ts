@@ -100,6 +100,15 @@ const JUDGED: Record<string, KingTone> = {
   swore: "insult",
 };
 
+// A plainly polite line ("Majesty, could we start with ten?") is never just
+// rude, even when the King is in a foul mood and calls it that: it counts as
+// disagreement. Mocking (insolent) and insults still count, polite or not.
+export function fairly(judged: KingTone | undefined, said: string): KingTone | undefined {
+  if (judged !== "rude" || !said) return judged;
+  const own = kingTone(said);
+  return own === "respect" || own === "flatter" ? "plain" : judged;
+}
+
 // A threat, not an order: "if you...", "one more word and...", "the guards
 // will...", "you may yet see the cells". Only orders are carried out.
 const CONDITIONAL = /\b(if|unless|next time|one more|once more|another|again|or else|or i|or you|or the|or my|dare|before i|should you|lest|careful|consider|warn|warning|would|could|will|shall|going to|may|might|perhaps|soon|yet|test|tempt|risk|until you|keep this up|keep it up|continue)\b|'ll\b|\?/i;
@@ -173,6 +182,7 @@ export async function talkToKing(
         if (data.answer) {
           const r = readReply(data.answer);
           if (!r.tone && data.judge) r.tone = JUDGED[data.judge.toLowerCase()];
+          r.tone = fairly(r.tone, say);
           if (r.line) return { ...r, offline: false, sentence: carried(r.sentence, r.line, r.tone) };
         }
       } else if (res.status === 400 || res.status === 404) kingKnown = false;
