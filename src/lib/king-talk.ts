@@ -74,7 +74,8 @@ let kingKnown: boolean | null = null;
 async function ask(body: object): Promise<Response> {
   return fetch(`${SUPABASE_URL}/functions/v1/${FUNCTION}`, {
     method: "POST",
-    signal: AbortSignal.timeout(10000),
+    // Room for the Edge Function to try its next model when one is slow.
+    signal: AbortSignal.timeout(15000),
     headers: { apikey: PUBLISHABLE_KEY, "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
