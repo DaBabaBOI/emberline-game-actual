@@ -6,7 +6,7 @@
 // busy, or after a long talk, he falls back to lines of the game's own. The
 // Gemini key never comes here: it stays a secret of the Edge Function.
 import { GENERAL, formatYear } from "@/game/content";
-import { archersOf, generalOrder, kingMood, kingTone, kingdomArmy, kingdomName, mercsOf, orderDueIn, orderReward, petitionOf, ridersOf, titleName, warshipsOf } from "@/game/engine";
+import { archersOf, generalOrder, kingMood, kingTone, type KingTone, kingdomArmy, kingdomName, mercsOf, orderDueIn, orderReward, petitionOf, ridersOf, titleName, warshipsOf } from "@/game/engine";
 import type { GameState, KingdomId } from "@/game/types";
 import { isSwearing } from "@/game/swears";
 import { isOffensive } from "./names";
@@ -34,7 +34,7 @@ export function kingOf(state: GameState) {
     `You are King ${g?.king ?? "Aldric"}, ruler of ${state.nation ?? "the realm"}, a proud medieval king who wants victories. The player is your General${title ? ` (whom you made ${title})` : ""}, who fights your wars for you.`,
     temperWord(state),
     `Right now you are ${favourWord(g?.favour ?? 50)}.`,
-    run >= 2 ? `The General has been insolent to you ${run} times in a row: you are getting angrier each time.` : "",
+    run >= 1 ? `The General has been insolent to you ${run} time(s) in a row: you are getting angrier each time. ${Math.max(1, kingMood(state).cells - run)} more and you throw them in the cells.` : "",
     (g?.cells ?? 0) > 0 ? `You have thrown this General in the cells ${g!.cells} time(s) before.` : "",
   ]
     .filter(Boolean)
@@ -84,7 +84,20 @@ async function ask(body: object): Promise<Response> {
 // Function asks for these tags): a sentence he passes ("[CELLS]",
 // "[EXECUTE]", "[SWORE]") and how well a petition was argued ("VERDICT: 0-3").
 export type KingSentence = "cells" | "execute" | "swore";
-export type KingReply = { line: string; offline: boolean; verdict?: number; sentence?: KingSentence };
+// `tone`: how his AI judged the General's words ("JUDGE: ..."), which the
+// game then applies to his favour (offline, the game reads them itself).
+export type KingReply = { line: string; offline: boolean; verdict?: number; sentence?: KingSentence; tone?: KingTone };
+const JUDGED: Record<string, KingTone> = {
+  flattery: "flatter",
+  respect: "respect",
+  boast: "boast",
+  plain: "plain",
+  disagree: "plain",
+  rude: "rude",
+  insolent: "insolent",
+  insult: "insult",
+  swore: "insult",
+};
 
 // A threat, not an order: "if you...", "one more word and...", "the guards
 // will...", "you may yet see the cells". Only orders are carried out.
@@ -100,10 +113,13 @@ export function sentenceIn(line: string): KingSentence | undefined {
   return undefined;
 }
 // The tags off the end of his line, and what they say.
-export function readReply(answer: string): { line: string; verdict?: number; sentence?: KingSentence } {
+export function readReply(answer: string): { line: string; verdict?: number; sentence?: KingSentence; tone?: KingTone } {
   let line = answer;
   let verdict: number | undefined;
   let sentence: KingSentence | undefined;
+  const j = line.match(/\bJUDGE:?\s*\**\s*([A-Za-z]+)/i);
+  const tone = j ? JUDGED[j[1].toLowerCase()] : undefined;
+  if (j) line = line.replace(/\**\s*JUDGE:?[^\n]*/gi, "");
   const v = line.match(/VERDICT:?\s*([0-3])/i);
   if (v) verdict = Number(v[1]);
   const t = line.match(/\[(CELLS|EXECUTE|SWORE)\]/i);
@@ -113,7 +129,7 @@ export function readReply(answer: string): { line: string; verdict?: number; sen
     .replace(/\[(CELLS|EXECUTE|SWORE|NONE)\]/gi, "")
     .replace(/\s+/g, " ")
     .trim();
-  return { line, verdict, sentence };
+  return { line, verdict, sentence, tone };
 }
 
 // A line of the King's back to what the General said ("" = the audience
@@ -130,13 +146,14 @@ export async function talkToKing(
   const own = (): KingReply => ({ line: ownKingLine(state, say, said, opts.event), offline: true });
   // A sentence read from his words alone (not tagged by his AI) only counts
   // when the General gave him cause.
-  const tone = say ? kingTone(say) : "plain";
-  const cause = tone === "insult" || tone === "insolent" || tone === "rude" || (state.general?.favour ?? 50) < 35;
+  const own_tone = say ? kingTone(say) : "plain";
+  const angry = (t: KingTone) => t === "insult" || t === "insolent" || t === "rude" || (state.general?.favour ?? 50) < 35;
   // A sentence his AI tagged is carried out only when the General gave him
-  // cause and his words really order it (a threat, tagged or not, is only a
-  // threat). Swearing is caught by the game itself before he answers.
-  const carried = (tag: KingSentence | undefined, line: string): KingSentence | undefined => {
-    if (!cause) return undefined;
+  // cause (as his AI judged it) and his words really order it (a threat,
+  // tagged or not, is only a threat). Swearing is caught by the game itself
+  // before he answers.
+  const carried = (tag: KingSentence | undefined, line: string, judged?: KingTone): KingSentence | undefined => {
+    if (!say || !angry(judged ?? own_tone)) return undefined;
     const order = sentenceIn(line);
     if (!order) return undefined;
     if (tag === "swore") return isSwearing(say) ? "swore" : order;
@@ -150,11 +167,12 @@ export async function talkToKing(
     if (kingKnown !== false) {
       const res = await ask({ kind: "king", king: kingOf(state), war: warNow(state), say: say.slice(0, 200), history: recent, petition: ask_, event: opts.event?.slice(0, 200) });
       if (res.ok) {
-        const data = (await res.json()) as { answer?: string };
+        const data = (await res.json()) as { answer?: string; judge?: string };
         kingKnown = true;
         if (data.answer) {
           const r = readReply(data.answer);
-          if (r.line) return { ...r, offline: false, sentence: carried(r.sentence, r.line) };
+          if (!r.tone && data.judge) r.tone = JUDGED[data.judge.toLowerCase()];
+          if (r.line) return { ...r, offline: false, sentence: carried(r.sentence, r.line, r.tone) };
         }
       } else if (res.status === 400 || res.status === 404) kingKnown = false;
       else throw new Error(String(res.status));

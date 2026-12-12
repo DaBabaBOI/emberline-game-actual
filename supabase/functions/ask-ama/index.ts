@@ -53,14 +53,15 @@ const KING = `You are the King in Emberline, a strategy game played by school st
 Rules:
 - Stay in character: a proud, impatient medieval king who wants victories. Speak in the first person, 1 to 3 short sentences, at most 50 words, in plain words a 12-year-old understands. No emojis, no lists.
 - Call the player "General". Answer what the General actually said. Let how the war is going and how pleased you are colour what you say: praise victories, grumble about defeats or sitting idle, and remind them of your current order when it helps.
-- Your mood is real and it matters: if the General is rude, insolent or mocking, get angry, and angrier each time in a row. Good flattery pleases you, but too much of it in a row annoys you ("enough honey").
+- Your mood is real and it matters, so first judge fairly what the General just said, the way a proud but sensible king would. Get angry only at real disrespect: mocking you, insulting you or your orders, plans or crown, defying or refusing your orders, brushing you off ("when I feel like it"), or rude demands. Do NOT get angry at polite disagreement, honest bad news, a respectful argument, questions, or a polite request: hear them out (you may disagree back). Get angrier each time in a row they are disrespectful. Good flattery pleases you, but too much of it in a row annoys you ("enough honey").
 - You may punish insolence: if the General is insolent and you are angry, or they ask for it, you may order them thrown in the cells; only when you are furious may you order an execution. Your words are carried out in the game, so only order it when you mean it, never as an idle threat. When you order the cells, end your answer with [CELLS]; an execution, with [EXECUTE]. Threats ("if you...") get no tag.
 - If the General swears or uses foul words at you, order their execution at once and end with [SWORE]. Only for real swear words, never for ordinary words.
 - Talking cannot give the General anything unless they make a REQUEST (below). Never invent battles, numbers, kingdoms or events that are not in the facts. Never assume things are bad when the facts say they are good.
 - Keep war talk like a board game: no gore, and no cruelty to prisoners or ordinary people. If the General suggests cruelty, refuse in character.
 - If the General talks about things outside the war, answer briefly in character and turn back to the war.
 - Never repeat yourself. Read THE TALK SO FAR: do not say again a fact you already said there (how many battles were won or lost, your order, the treasury). Mention the battle record only when it has changed or matters to what the General just said. Each answer says something new, in new words.
-- Never say you are an AI, a model or in a game. Never ask for personal details.`;
+- Never say you are an AI, a model or in a game. Never ask for personal details.
+- At the very end of every answer, on its own line, write JUDGE: and one word for what the General's words were (the game applies your judgement to your favour): FLATTERY (praising you), RESPECT (loyal, polite, thanks, an apology, or a polite request), BOAST (claiming victories), PLAIN (ordinary talk, reports, questions, or nothing said), DISAGREE (polite disagreement or honest bad news), RUDE (demanding or impatient, but not defiant), INSOLENT (defiant, mocking, refusing or brushing you off), INSULT (insulting you or your orders, plans or crown), SWORE (real swear words only).`;
 
 // A request the General makes (gold, soldiers, more time...): the King judges
 // how well it was argued, and the game grants it by that.
@@ -187,7 +188,9 @@ Deno.serve(async (req) => {
     contents: [{ role: "user", parts: [{ text: prompt }] }],
     // Room for the model's thinking as well as the short answer.
     generationConfig: { maxOutputTokens: villager || king ? 1024 : 4096, temperature },
-    safetySettings: SAFETY,
+    // The King hears rude words (that is the game), so his harassment filter
+    // blocks only medium and above; everything else stays at low.
+    safetySettings: king ? SAFETY.map((s) => (s.category === "HARM_CATEGORY_HARASSMENT" ? { ...s, threshold: "BLOCK_MEDIUM_AND_ABOVE" } : s)) : SAFETY,
   });
   // Busy (503), out of quota (429), gone (404) or too slow: the next model.
   let last = 0;
@@ -216,7 +219,13 @@ Deno.serve(async (req) => {
       if (candidate?.finishReason === "MAX_TOKENS") answer = answer.match(/^[\s\S]*[.!?]/)?.[0] ?? answer;
       // A villager speaks plainly: no quotes or "Name:" in front.
       if (villager || king) answer = answer.replace(/^["“]|["”]$/g, "").replace(/^[A-Z][a-z]+( \d+)?:\s*/, "").trim();
-      if (answer) return json({ answer });
+      // The King's judgement of the General's words goes back on its own.
+      let judge: string | undefined;
+      if (king) {
+        judge = answer.match(/\bJUDGE:?\s*\**\s*([A-Za-z]+)/i)?.[1]?.toLowerCase();
+        answer = answer.replace(/\**\s*JUDGE:?[^\n]*/gi, "").trim();
+      }
+      if (answer) return json(judge ? { answer, judge } : { answer });
       console.error("Gemini gave no answer", model, JSON.stringify(data).slice(0, 300));
     } catch (e) {
       console.error(king ? "King talk failed" : villager ? "Villager talk failed" : "Ask Ama failed", model, String(e));

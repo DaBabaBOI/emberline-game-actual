@@ -289,7 +289,7 @@ export type Action =
   | { type: "askKing" }
   | { type: "buySiege" }
   | { type: "drillArmy" }
-  | { type: "kingWords"; text: string }
+  | { type: "kingWords"; text: string; tone?: KingTone }
   | { type: "kingSentence"; kind: "cells" | "execute" | "swore" }
   | { type: "petition"; id: string; quality: number }
   | { type: "study"; id: string }
@@ -1090,12 +1090,15 @@ export function kingSentence(state: GameState, kind: "cells" | "execute" | "swor
 // each time in a row, and enough of them in a row land you in the cells.
 // Respect and real victories please him; flattery pleases him most, but
 // too much of it in a while annoys him.
-export function kingHears(state: GameState, text: string): GameState {
+// `judged`: how his AI judged the words (it reads them as a person would);
+// without it (offline), the game's own reading of them. Swearing is always
+// caught by the game itself.
+export function kingHears(state: GameState, text: string, judged?: KingTone): GameState {
   const g = state.general;
   if (state.mode !== "general" || !g || state.phase !== "playing" || state.finished) return state;
   const W = GENERAL.words;
   const mood = kingMood(state);
-  const tone = kingTone(text);
+  const tone: KingTone = isSwearing(text) ? "curse" : (judged ?? kingTone(text));
   if (tone === "curse") return executed(state, `You swore at King ${g.king}. "Guards! Off with the General's head!" You are executed for treason.`);
   if (tone === "insult" && g.favour < mood.treason) return executed(state, `You insulted King ${g.king} to his face, and he is sick of you. Guards! He has you executed for treason.`);
   const bad = tone === "insult" || tone === "insolent" || tone === "rude";
@@ -8689,7 +8692,7 @@ function step(state: GameState, action: Action): GameState {
     }
 
     case "kingWords":
-      return withMeters(kingHears(state, action.text));
+      return withMeters(kingHears(state, action.text, action.tone));
 
     case "kingSentence":
       return withMeters(kingSentence(state, action.kind));
