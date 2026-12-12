@@ -30,6 +30,17 @@ const QUICK = [
 
 const BAD: KingTone[] = ["curse", "insult", "insolent", "rude"];
 
+// Kind words that moved him (or flattery he has had too much of): told to
+// him, so his reply fits what his favour did.
+function pleased(tone: KingTone, before: GameState, heard: GameState): string | undefined {
+  const change = (heard.general?.favour ?? 0) - (before.general?.favour ?? 0);
+  if (tone === "flatter" && change > 0) return "The General's praise pleases you. Let it show warmly in your answer, then speak of the war.";
+  if (tone === "flatter" && change < 0) return "The General keeps flattering you and you are sick of it. Wave the honey away, irritated.";
+  if ((tone === "respect" || tone === "boast") && change > 0) return "The General's words please you. Let it show in your answer.";
+  if (tone === "boast" && change < 0) return "The General boasts of victories you have heard nothing of. Be scornful.";
+  return undefined;
+}
+
 export function throneMood(state: GameState): ThroneMood {
   const g = state.general;
   if (!g) return "calm";
@@ -130,7 +141,7 @@ export function KingAudience() {
             ? "The General has been insolent to you once too often. Order the guards to throw them in the cells, now."
             : BAD.includes(tone)
               ? "You are angry. Warn the General sharply if you like, but give no order to punish them yet: this time it is only a warning."
-              : undefined;
+              : pleased(tone, before, heard);
     const reply = await talkToKing(tone === "curse" ? "(the General swears at you)" : text, history, heard, asks, { petition: pid && !ended && !jailed ? pid : undefined, event });
     if (!reply.offline) setAsks((n) => n + 1);
     setOffline(reply.offline);

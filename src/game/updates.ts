@@ -10,6 +10,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-12",
     items: [
       "The King's threats are only threats now: when he warns you (\"one more word and the guards will...\"), nothing happens. Only when he actually orders it are you thrown in the cells. The first two times you are let out (his temper cools a little while you sit in the dark); only the third time do you stay there. Running out of his patience completely also lands you in the cells, not straight out of the game. The cell scene shows properly now (a hard cut to the dungeon, the barred door slams shut and the guard walks off), and the King's angry messages wait until a battle or film shot is over, so you actually see them.",
+      "The King gets angry at far more of what you say: calling his orders or plans foolish, stupid or pointless now counts as an insult (before, \"raise them\" in the same sentence made the game think you meant the enemy), and brush-offs like \"when I feel like it\", \"no way\" or \"why should I\" count as insolence. His answer now matches what your words did to his favour, so he no longer says \"enough honey\" while your flattery is pleasing him.",
     ],
   },
   {
