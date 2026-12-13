@@ -7,6 +7,13 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-13",
+    items: [
+      "The King no longer throws you in the cells for one sharp word, on any difficulty. A question like \"why tho?\" or \"how come?\" is never an insult or insolence: at most he finds it a little rude. When he orders the cells over a single line, the guards stay put; only real insolence after a run of it in a row, or when he is already furious with you, gets you thrown in. Swearing is still instant execution.",
+      "Flattering the King twice in a row no longer makes him angry: praise always pleases him at first, a third compliment in a row pleases him only a little, and after that he waves it off. Only praise that plainly mocks him (\"so wise lol\") counts as insolence.",
+    ],
+  },
+  {
     date: "2026-12-12",
     items: [
       "The King's threats are only threats now: when he warns you (\"one more word and the guards will...\"), nothing happens. Only when he actually orders it are you thrown in the cells. The first two times you are let out (his temper cools a little while you sit in the dark); only the third time do you stay there. Running out of his patience completely also lands you in the cells, not straight out of the game. The cell scene shows properly now (a hard cut to the dungeon, the barred door slams shut and the guard walks off), and the King's angry messages wait until a battle or film shot is over, so you actually see them.",

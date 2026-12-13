@@ -103,10 +103,34 @@ const JUDGED: Record<string, KingTone> = {
 // A plainly polite line ("Majesty, could we start with ten?") is never just
 // rude, even when the King is in a foul mood and calls it that: it counts as
 // disagreement. Mocking (insolent) and insults still count, polite or not.
+// And a plain question ("why tho?", "how come?", "are you sure?") is not an
+// insult or insolence, however short or casual: it is at most a little rude.
+// Praise is flattery even the second or third time in a row, when his AI
+// calls it mocking: the game itself makes too much of it stop pleasing him
+// (and then annoy him a little). Plainly mocking praise ("so wise lol") the
+// game reads as insolent itself, so that still counts.
 export function fairly(judged: KingTone | undefined, said: string): KingTone | undefined {
-  if (judged !== "rude" || !said) return judged;
+  if (!said || !judged) return judged;
   const own = kingTone(said);
-  return own === "respect" || own === "flatter" ? "plain" : judged;
+  if (own === "flatter" && (judged === "rude" || judged === "insolent" || judged === "insult")) return "flatter";
+  if (judged === "rude") return own === "respect" || own === "flatter" ? "plain" : judged;
+  if ((judged === "insult" || judged === "insolent") && isQuestion(said) && (own === "plain" || own === "respect" || own === "flatter" || own === "boast")) return own === "plain" ? "rude" : "plain";
+  return judged;
+}
+
+const ASKING = /^\W*(why|how|what|when|where|who|which|wdym|huh|really|are|is|do|does|did|can|could|would|will|should|shall|may|isn't|aren't|don't|won't|but why|but how|ok but|okay but|so why)\b/i;
+// A question: ends in "?", or starts like one ("why tho", "how come").
+export function isQuestion(said: string): boolean {
+  const s = said.trim();
+  return s.length > 0 && s.length <= 120 && (s.endsWith("?") || ASKING.test(s));
+}
+
+// His line without the order in it ("Guards, take the General away!"), when
+// the game does not carry the order out. What is left, or a curt word.
+export function withoutOrder(line: string): string {
+  const kept = line.split(/(?<=[.!?])\s+/).filter((s) => CONDITIONAL.test(s) || !(CELLS.test(s) || DEATH.test(s)));
+  const out = kept.join(" ").trim();
+  return out || "Mind your tongue, General. I will not ask twice.";
 }
 
 // A threat, not an order: "if you...", "one more word and...", "the guards
