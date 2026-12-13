@@ -1085,6 +1085,20 @@ export function kingSentence(state: GameState, kind: "cells" | "execute" | "swor
   return jailed(state, kind === "execute" ? `King ${g.king} calls for the headsman, then thinks better of it.` : `King ${g.king} has had enough of you.`);
 }
 
+// Whether a sentence his AI orders ("Guards, to the cells!") is carried out.
+// Only for real insolence or an insult (never a question or a little
+// rudeness), and only when the game itself sees him pushed that far: at
+// least two such lines in a row (this one counted, in `heard`), or his favour
+// already below the line where an insult means the headsman before you spoke
+// (`before`). One sharp word at a fair favour is never the cells, however
+// foul his mood.
+export function kingMayPunish(before: GameState, heard: GameState, tone: KingTone): boolean {
+  const g = heard.general;
+  if (!g || !before.general || (tone !== "insult" && tone !== "insolent")) return false;
+  const run = heard.tick - (g.rudeAt ?? -1e6) <= GENERAL.words.runFor ? (g.rudeRun ?? 0) : 0;
+  return run >= 2 || before.general.favour < kingMood(before).treason;
+}
+
 // His favour after our words. Swearing: executed. An insult when he is
 // already sick of us: executed. Insults, insolence and rudeness cost more
 // each time in a row, and enough of them in a row land you in the cells.

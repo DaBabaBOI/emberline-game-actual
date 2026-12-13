@@ -10,7 +10,7 @@
 // a cell. The game waits meanwhile.
 import { useEffect, useRef, useState } from "react";
 import { GENERAL } from "@/game/content";
-import { kingHears, kingSentence, kingTone, petition, petitionError, petitionOf, petitionQuality, titleName, type KingTone } from "@/game/engine";
+import { kingHears, kingMayPunish, kingSentence, kingTone, petition, petitionError, petitionOf, petitionQuality, titleName, type KingTone } from "@/game/engine";
 import type { GameState } from "@/game/types";
 import { useGame } from "@/components/civ/game-provider";
 import { PixelIcon } from "@/components/civ/pixel-icon";
@@ -18,7 +18,7 @@ import { useHoldWorld, useWorldHeld } from "@/components/civ/cutscene/active";
 import { useShot } from "./letterbox";
 import { useGraphics } from "@/lib/graphics";
 import { playSfx } from "@/lib/audio";
-import { MAX_KING_ASKS, kingGreeting, kingRebukes, talkToKing, type KingLine } from "@/lib/king-talk";
+import { MAX_KING_ASKS, kingGreeting, kingRebukes, talkToKing, withoutOrder, type KingLine } from "@/lib/king-talk";
 import { cn } from "@/lib/utils";
 import { FavourBar } from "./general";
 import { ENTRY_SECONDS, FATE, ThroneRoom, type ThroneFate, type ThroneMood } from "./throne-room";
@@ -142,6 +142,11 @@ export function KingAudience() {
     } else if (jailed) {
       if (reply.sentence !== "cells") line += " Enough! Guards, take the General to the cells!";
       doom = { kind: "cells", final: false, commit: () => {} };
+    } else if (reply.sentence && reply.sentence !== "swore" && !kingMayPunish(before, heard, tone)) {
+      // He orders the cells over a question or one sharp word: the game
+      // doesn't carry it out (only real insolence, after a run of it or when
+      // he is already sick of you), so the order is taken out of his line.
+      line = withoutOrder(line);
     } else if (reply.sentence) {
       // The King's own words pass a sentence: it is carried out.
       const kind = reply.sentence;
