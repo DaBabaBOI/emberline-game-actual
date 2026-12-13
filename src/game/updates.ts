@@ -10,6 +10,7 @@ export const UPDATES: Update[] = [
     date: "2026-12-13",
     items: [
       "The King no longer throws you in the cells for one sharp word, on any difficulty. A question like \"why tho?\" or \"how come?\" is never an insult or insolence: at most he finds it a little rude. When he orders the cells over a single line, the guards stay put; only real insolence after a run of it in a row, or when he is already furious with you, gets you thrown in. Swearing is still instant execution.",
+      "Flattering the King twice in a row no longer makes him angry: praise always pleases him at first, a third compliment in a row pleases him only a little, and after that he waves it off. Only praise that plainly mocks him (\"so wise lol\") counts as insolence.",
     ],
   },
   {

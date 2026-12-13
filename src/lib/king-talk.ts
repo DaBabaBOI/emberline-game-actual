@@ -105,9 +105,14 @@ const JUDGED: Record<string, KingTone> = {
 // disagreement. Mocking (insolent) and insults still count, polite or not.
 // And a plain question ("why tho?", "how come?", "are you sure?") is not an
 // insult or insolence, however short or casual: it is at most a little rude.
+// Praise is flattery even the second or third time in a row, when his AI
+// calls it mocking: the game itself makes too much of it stop pleasing him
+// (and then annoy him a little). Plainly mocking praise ("so wise lol") the
+// game reads as insolent itself, so that still counts.
 export function fairly(judged: KingTone | undefined, said: string): KingTone | undefined {
   if (!said || !judged) return judged;
   const own = kingTone(said);
+  if (own === "flatter" && (judged === "rude" || judged === "insolent" || judged === "insult")) return "flatter";
   if (judged === "rude") return own === "respect" || own === "flatter" ? "plain" : judged;
   if ((judged === "insult" || judged === "insolent") && isQuestion(said) && (own === "plain" || own === "respect" || own === "flatter" || own === "boast")) return own === "plain" ? "rude" : "plain";
   return judged;
