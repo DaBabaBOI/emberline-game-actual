@@ -26,6 +26,9 @@ import {
   freeGoals,
   generalOrder,
   kingdomArmy,
+  kingdomFleet,
+  kingdomName,
+  pactOf,
   kingdomInfo,
   kingdomRaidError,
   kingsGrant,
@@ -420,7 +423,16 @@ export function WarCouncilPanel() {
                   </span>
                   <span className={cn("px-1.5 text-[11px] text-white", k.conquered ? "bg-[#5b6f8a]" : atWar ? "bg-red-800" : "bg-stone-500")}>{k.conquered ? "ours" : atWar ? "at war" : moodOf(k.mood)}</span>
                 </div>
-                {!k.conquered && <p className="mb-1 text-[11px] text-stone-700">Army: about {kingdomArmy(state, id)}.</p>}
+                {!k.conquered && (
+                  <p className="mb-1 text-[11px] text-stone-700">
+                    Army: about {kingdomArmy(state, id)}. Fleet: {kingdomFleet(state, id)} warships (ours: {warshipsOf(state)}).
+                  </p>
+                )}
+                {!k.conquered && pactOf(state, id) && (
+                  <p className="mb-1 text-[11px] font-semibold text-red-900" data-testid={`pact-${id}`}>
+                    Allied with {kingdomName(state, pactOf(state, id)!).replace(/^the /, "")}: war with one is war with both.
+                  </p>
+                )}
                 {!k.conquered && !atWar && (
                   <button
                     type="button"

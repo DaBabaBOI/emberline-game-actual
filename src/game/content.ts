@@ -132,6 +132,13 @@ export const WARSHIP = {
   raid: 1.5,
   names: ["War canoe", "War canoe", "Trireme", "Galleon", "Ironclad", "Destroyer"],
 };
+// Enemy fleets (General mode): each free kingdom keeps `base + perEra * era`
+// warships (more for far and warlike peoples). Before every landing, ours and
+// theirs fight at sea. Winning sinks some of theirs (they rebuild one every
+// `rebuild` ticks) and our ships shell their defenders (`shell` each, at most
+// `maxShell`); losing sinks some of ours (`sinkOurs` of the fleet at worst)
+// and drowns up to `drown` of the landing force.
+export const NAVAL = { base: 1, perEra: 0.8, ring: 0.4, rebuild: 160, theirSink: 0.5, sinkOurs: 0.4, shell: 0.04, maxShell: 0.3, drown: 0.12 };
 // How warfare grows: each step a new way of fighting (shown in the army menu).
 export const WARFARE_LEVELS: { name: string; needs: string | null; what: string }[] = [
   { name: "Clubs and fists", needs: null, what: "Warriors" },
@@ -4484,6 +4491,12 @@ export const LAST = {
 // when we sit idle for `idle.after` ticks. At 0 we are dismissed (the game is
 // lost). Siege engines make a conquest easier (`boost` each, up to `most`),
 // and are used up by it. The campaign: his orders, one after another.
+// Enemy kingdoms (General mode) swear alliances against us: the first after
+// `first` ticks, then one every `every` (sooner on harder games). War with one
+// is war with both; when one is attacked or attacks, the other sends `help`
+// more men.
+export const PACTS = { first: 260, every: 520, help: 0.3 };
+
 export const GENERAL = {
   startYear: 1250,
   population: 34,

@@ -8,7 +8,7 @@ import { useGame } from "@/components/civ/game-provider";
 import { Figures, type Agent } from "@/components/civ/world/figures";
 import { useHoldWorld } from "@/components/civ/cutscene/active";
 import { PixelIcon } from "@/components/civ/pixel-icon";
-import { amountText, assaultRoster, assaultSetup, battleRoster, commandSetup, commanding, kingdomInfo, kingdomLoot, kingdomName, raidSpoils } from "@/game/engine";
+import { amountText, assaultRoster, assaultSetup, battleRoster, commandSetup, commanding, kingdomInfo, kingdomLoot, kingdomName, raidSpoils, seaFightNews } from "@/game/engine";
 import {
   BIOMES,
   FIGHTERS,
@@ -548,6 +548,11 @@ function BattleScreen() {
             <span className="text-red-300">Them:</span> {describe(theirCount)}. <span className="text-sky-300">You:</span>{" "}
             {describe(Object.fromEntries(OURS.map((k) => [k, roster[k] ?? 0])))}.
           </p>
+          {assault?.sea && (
+            <p className="mt-0.5 text-xs text-cyan-200" data-testid="battle-sea">
+              At sea: {seaFightNews(state, assault.kingdom, assault.sea)}
+            </p>
+          )}
           <p className="mt-0.5 text-xs text-amber-200" data-testid="battle-plan">
             Their plan: <span className="font-semibold">{plan.name}</span>. {plan.hint}
             {lessons > 0 && <span className="text-white/60"> Their chiefs studied {lessons} practice battles on ground like this before choosing it.</span>}

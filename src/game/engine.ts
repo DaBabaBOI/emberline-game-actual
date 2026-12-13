@@ -48,6 +48,8 @@ import {
   CARBON,
   LAST,
   GENERAL,
+  PACTS,
+  NAVAL,
   FREE,
   POWER,
   SMOG,
@@ -161,7 +163,7 @@ import { generateMap, ISLANDS, isLand, revealAround, riverPath, terrainHeight } 
 import { mulberry32 } from "./noise";
 import { COUNCIL, LAWS, leanOn } from "./council";
 import { ECONOMY, FORTUNES, INCOME, LEVELS, economyEffects, economyMood, hasEconomy, incomeOf, levelFor, startingLuck, unpaid, wageBill } from "./economy";
-import { MAX_FIGHTERS, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
+import { MAX_FIGHTERS, counterPlan, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
 import { sealMatches, sealOf } from "./seal";
 import { isSwearing } from "./swears";
 import { farRealm, farRealmId, farRealmIndex, generateWorld, growWorld, homeName, isleById, islandOfKingdom, islesNear, kingdomIdOf } from "./world";
@@ -183,6 +185,7 @@ import type {
   CultureId,
   DifficultyId,
   GameState,
+  SeaFight,
   KingdomId,
   LandmarkId,
   MeterKey,
@@ -593,6 +596,8 @@ function standingTown(state: GameState, era: number, year: number, extra: string
 // with orders (GENERAL).
 function applyGeneralStart(state: GameState): GameState {
   const king = GENERAL.kings[Math.abs(state.seed) % GENERAL.kings.length];
+  // A General has the King's maps: no fog, the whole world is known.
+  for (const t of state.tiles) t.revealed = true;
   return standingTown(state, 3, GENERAL.startYear, ["castles", "knights", "diplomacy", "navigation"], GENERAL.town, {
     mode: "general",
     resources: { ...GENERAL.resources },
@@ -908,6 +913,13 @@ function updateGeneral(state: GameState): GameState {
     for (const id of gen.war) if (kingdoms[id] && !kingdoms[id].conquered && kingdoms[id].mood > DIPLOMACY.hostile - 20) kingdoms[id] = { ...kingdoms[id], mood: DIPLOMACY.hostile - 20, treaty: false };
     next = { ...next, kingdoms };
   }
+  // Enemy kingdoms band together against us, and keep their oaths.
+  if (next.kingdoms) {
+    const pacts = swearPacts(next, gen);
+    next = pacts.state;
+    gen = pacts.gen;
+    log.push(...pacts.log);
+  }
   // Payday.
   if (next.tick >= gen.paidAt + GENERAL.payday) {
     const pay = gen.favour > 0 ? kingsPay(gen.favour, next) : 0;
@@ -978,6 +990,52 @@ function updateGeneral(state: GameState): GameState {
     return { ...jail, general: rebuke(jail, jail.general, 0, "You lost all patience with the General and threw them in the cells for a while", "Guards! Take the General to the cells. Perhaps a few days in the dark will teach some respect.") };
   }
   return next;
+}
+
+// ---- Enemy alliances (General mode) ----
+
+// The kingdom sworn to stand with this one against us (still free), if any.
+export function pactOf(state: GameState, id: KingdomId): KingdomId | undefined {
+  const other = state.kingdoms?.[id]?.pact;
+  const k = other ? state.kingdoms?.[other] : undefined;
+  return other && k && !k.conquered && !state.kingdoms![id]?.conquered ? other : undefined;
+}
+
+// Now and then two unfriendly kingdoms swear an alliance against us; an
+// alliance whose other half has fallen is over; and when we are at war with
+// one, its ally keeps its oath and declares war on us too.
+function swearPacts(state: GameState, g: General): { state: GameState; gen: General; log: string[] } {
+  const log: string[] = [];
+  const kingdoms = { ...state.kingdoms! };
+  const ids = Object.keys(kingdoms) as KingdomId[];
+  let gen = g;
+  for (const id of ids) {
+    const other = kingdoms[id].pact;
+    if (other && (kingdoms[id].conquered || !kingdoms[other] || kingdoms[other].conquered || kingdoms[id].treaty)) kingdoms[id] = { ...kingdoms[id], pact: undefined };
+  }
+  if (state.tick >= (gen.pactAt ?? PACTS.first)) {
+    gen = { ...gen, pactAt: state.tick + Math.round(PACTS.every * kingMood(state).raidGap) };
+    const rand = mulberry32(state.seed + state.tick * 17);
+    const free = ids
+      .filter((id) => !kingdoms[id].conquered && !kingdoms[id].treaty && !kingdoms[id].pact && kingdoms[id].mood < DIPLOMACY.friendly)
+      .sort((a, b) => kingdomInfo(state, a).ring - kingdomInfo(state, b).ring || a.localeCompare(b, undefined, { numeric: true }));
+    if (free.length >= 2) {
+      const a = free[Math.floor(rand() * Math.min(3, free.length))];
+      const rest = free.filter((id) => id !== a);
+      const b = rest[Math.floor(rand() * Math.min(3, rest.length))];
+      kingdoms[a] = { ...kingdoms[a], pact: b };
+      kingdoms[b] = { ...kingdoms[b], pact: a };
+      log.push(`${capital(kingdomName(state, a))} and ${kingdomName(state, b)} swear an alliance against us: war with one is war with both, and each sends men to help the other.`);
+    }
+  }
+  for (const id of gen.war) {
+    const other = kingdoms[id]?.pact;
+    if (!other || kingdoms[id].conquered || kingdoms[other]?.conquered || gen.war.includes(other)) continue;
+    gen = { ...gen, war: [...gen.war, other] };
+    kingdoms[other] = { ...kingdoms[other], treaty: false, port: false, mood: Math.min(kingdoms[other].mood, DIPLOMACY.hostile - 20) };
+    log.push(`${capital(kingdomName(state, other))} keeps its oath to ${kingdomName(state, id)} and declares war on us!`);
+  }
+  return { state: { ...state, kingdoms }, gen, log };
 }
 
 // ---- What we say to the King ----
@@ -2585,11 +2643,55 @@ export function kingdomArmy(state: GameState, id: KingdomId) {
   return Math.max(3, Math.round((A.base + A.perEra * state.era) * TEMPERS[info.temper].army * (1 + A.ring * (info.ring - 1)) * (1 + A.grow * grown) * (1 - (k?.hurt ?? 0)) * generalThreat(state)));
 }
 export function kingdomDefense(state: GameState, id: KingdomId) {
-  // Spies (General mode) find their weak points.
-  return Math.round(kingdomArmy(state, id) * KINGDOM_ARMY.arms[Math.min(state.era, KINGDOM_ARMY.arms.length - 1)] * (studied(state, "spies") ? 0.88 : 1));
+  // Spies (General mode) find their weak points; a sworn ally sends men.
+  return Math.round(kingdomArmy(state, id) * KINGDOM_ARMY.arms[Math.min(state.era, KINGDOM_ARMY.arms.length - 1)] * (studied(state, "spies") ? 0.88 : 1) * (pactOf(state, id) ? 1 + PACTS.help : 1));
 }
 // Naval doctrine (General mode): warships fight twice as hard in our attacks.
 const navyFactor = (state: GameState) => (studied(state, "navy") ? 2 : 1);
+
+// What happened at sea before our landing, in a line.
+export function seaFightNews(state: GameState, id: KingdomId, f: SeaFight) {
+  const ship = (n: number) => `${n} ${warshipName(state).toLowerCase()}${n === 1 ? "" : "s"}`;
+  const name = kingdomName(state, id);
+  if (!f.ours) return `${capital(name)}'s ${f.theirs} warships met our landing boats with no ships of ours to guard them${f.drowned ? `: about ${Math.round(f.drowned * 100)}% of our warriors drowned` : ""}.`;
+  if (!f.theirs) return `${capital(name)} has no fleet left: our ${ship(f.ours)} shelled their defenders before we landed.`;
+  const won = f.shell > 0 || f.sunk > f.lost;
+  return won
+    ? `Our ${ship(f.ours)} beat ${name}'s fleet at sea: ${f.sunk} of their ${f.theirs} ships sank${f.lost ? `, we lost ${f.lost}` : ""}${f.shell >= 0.03 ? `, and our guns shelled their defenders (${Math.round(f.shell * 100)}% weaker)` : ""}.`
+    : `${capital(name)}'s fleet (${f.theirs} ships) beat ours at sea: we lost ${f.lost} of ${f.ours}${f.sunk ? ` and sank ${f.sunk}` : ""}${f.drowned ? `, and about ${Math.round(f.drowned * 100)}% of our warriors drowned` : ""}.`;
+}
+
+// How many warships a kingdom keeps (General mode; none elsewhere), less the
+// ones we sank and they have not yet rebuilt.
+export function kingdomFleet(state: GameState, id: KingdomId) {
+  const k = state.kingdoms?.[id];
+  if (state.mode !== "general" || !k || k.conquered) return 0;
+  const info = kingdomInfo(state, id);
+  const kept = Math.round((NAVAL.base + NAVAL.perEra * state.era) * (1 + NAVAL.ring * (info.ring - 1)) * TEMPERS[info.temper].army * generalThreat(state));
+  const sunk = Math.max(0, (k.sunk ?? 0) - Math.floor((state.tick - (k.sunkAt ?? state.tick)) / NAVAL.rebuild));
+  return Math.max(0, kept - sunk);
+}
+
+// Our warships against theirs. `edge`: how the fight leans our way (0-1).
+export function seaFight(state: GameState, id: KingdomId, rand: () => number): SeaFight & { edge: number } {
+  const ours = warshipsOf(state);
+  const theirs = kingdomFleet(state, id);
+  const might = ours * navyFactor(state) * (0.8 + rand() * 0.4);
+  const edge = !theirs ? (ours ? 1 : 0) : might / (might + theirs);
+  const sunk = ours && theirs ? Math.min(theirs, Math.round(theirs * edge * NAVAL.theirSink + (edge > 0.5 ? 0.5 : 0))) : 0;
+  const lost = theirs ? Math.min(ours, Math.round(ours * NAVAL.sinkOurs * (1 - edge))) : 0;
+  const shell = ours ? Math.min(NAVAL.maxShell, NAVAL.shell * ours * navyFactor(state) * Math.max(0, 2 * edge - 1)) : 0;
+  const drowned = theirs >= 2 ? Math.round(NAVAL.drown * Math.max(0, 1 - 2 * edge) * 100) / 100 : 0;
+  return { ours, theirs, sunk, lost, shell, drowned, edge };
+}
+
+// Their ships that went down: they take a while to rebuild.
+function sinkTheirs(state: GameState, id: KingdomId, sunk: number): GameState {
+  if (!sunk || !state.kingdoms?.[id]) return state;
+  const k = state.kingdoms[id];
+  const left = Math.max(0, (k.sunk ?? 0) - Math.floor((state.tick - (k.sunkAt ?? state.tick)) / NAVAL.rebuild));
+  return { ...state, kingdoms: { ...state.kingdoms, [id]: { ...k, sunk: left + sunk, sunkAt: state.tick } } };
+}
 // Field surgeons (General mode): a third fewer of ours die in our attacks.
 const surgeons = (state: GameState, fell: number) => (studied(state, "surgeons") ? Math.round(fell * (2 / 3)) : fell);
 // What a raid party meets: the warriors guarding their stores.
@@ -2731,7 +2833,7 @@ export function conquestError(state: GameState, kingdom: KingdomId): string | nu
   if (state.assault) return "Our warriors are already at sea";
   if (k.treaty) return "We have a treaty with them";
   if (state.general && !state.general.war.includes(kingdom)) return "Declare war on them first";
-  if (state.tick < (state.raidedTick ?? -Infinity) + KINGDOM_RAID.wait) return "Our warriors are still recovering";
+  if (recoveringFor(state) > 0) return `Our warriors are still recovering (${Math.ceil(recoveringFor(state) * tickSeconds(state))} s)`;
   if (state.soldiers < CONQUEST.minWarriors) return `Need at least ${CONQUEST.minWarriors} warriors`;
   return null;
 }
@@ -2810,6 +2912,9 @@ export function assaultRoster(state: GameState, mode: "raid" | "conquer"): { ros
     const n = Math.round((base.roster[k] ?? 0) * (k === "merc" && mode === "raid" ? 0 : share));
     if (n) roster[k] = n;
   }
+  // Some drowned when their fleet beat ours at sea.
+  const drowned = state.assault?.sea?.drowned ?? 0;
+  if (drowned) for (const k of ["warrior", "spearman", "archer", "rider", "merc"] as const) if (roster[k]) roster[k] = Math.max(0, Math.round(roster[k]! * (1 - drowned)));
   roster.chief = 1;
   // Siege engines help at their walls (General mode).
   return { roster, usBoost: base.usBoost * (mode === "conquer" ? siegeBoost(state) : 1), scale: base.scale, share };
@@ -2830,8 +2935,10 @@ export function assaultSetup(state: GameState, assault: { kingdom: KingdomId; mo
   const conquest = assault.mode === "conquer";
   const strength = (conquest ? kingdomDefense(state, assault.kingdom) : kingdomRaidDefense(state, assault.kingdom)) * DIFFICULTIES[state.difficulty].raiders;
   const { theirs, themBoost, tactic } = defenderLineup(Math.max(2, Math.round(strength)), seed, state.era, conquest ? 4 + state.era : 2 + Math.floor(state.era / 2), conquest ? Math.min(4, 1 + Math.floor(state.era / 2)) : 0, biome);
-  const waves = planWaves({ seed, era: state.era, theirs, attack: assault.mode, big: true, ally: allyName(state, assault.kingdom) });
-  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state) };
+  const waves = planWaves({ seed, era: state.era, theirs, attack: assault.mode, big: true, ally: allyName(state, assault.kingdom), more: moreWaves(state) });
+  // Our ships shelled them from the bay before we landed.
+  const shell = state.assault?.sea?.shell ?? 0;
+  return { seed, ours, theirs, usBoost, themBoost: themBoost * (1 - shell), tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart: state.mode === "general" };
 }
 export const assaulting = (state: GameState) => !!state.assault;
 
@@ -2843,7 +2950,7 @@ export function kingdomRaidError(state: GameState, kingdom: KingdomId): string |
   if (state.raid || state.legion) return "We are under attack ourselves";
   if (k.treaty) return "We have a treaty with them";
   if (state.general && !state.general.war.includes(kingdom)) return "Declare war on them first";
-  if (state.tick < (state.raidedTick ?? -Infinity) + KINGDOM_RAID.wait) return "Our warriors are still recovering";
+  if (recoveringFor(state) > 0) return `Our warriors are still recovering (${Math.ceil(recoveringFor(state) * tickSeconds(state))} s)`;
   if (raidParty(state).sent < KINGDOM_RAID.minWarriors) return `Need at least ${Math.ceil(KINGDOM_RAID.minWarriors / KINGDOM_RAID.share)} warriors`;
   return null;
 }
@@ -7327,6 +7434,18 @@ export function battleRoster(state: GameState): { roster: Roster; usBoost: numbe
 }
 
 // A drilled, well-armed General's army breaks less easily.
+// How long our warriors rest after an attack before the next (ticks left).
+// In General mode war is the whole game, so they are back on their feet
+// sooner (a little slower on harder difficulty).
+const GENERAL_REST: Record<string, number> = { first: 30, easy: 40, normal: 55, hard: 75 };
+export function recoveringFor(state: GameState) {
+  const wait = state.mode === "general" ? (GENERAL_REST[state.difficulty] ?? 55) : KINGDOM_RAID.wait;
+  return Math.max(0, Math.ceil((state.raidedTick ?? -Infinity) + wait - state.tick));
+}
+
+// In General mode more of theirs always pour in partway through a battle,
+// and on hard a second wave from the other side too.
+const moreWaves = (state: GameState) => (state.mode === "general" ? (state.difficulty === "hard" ? 2 : 1) : 0);
 const ourNerve = (state: GameState) => (generalNerve(state) < 1 ? { us: generalNerve(state) } : undefined);
 
 // Commanding is possible against raiders, armies and the Roman legion (not a
@@ -7352,12 +7471,13 @@ export function commandSetup(state: GameState, raid: Raid, placements: Placed[])
   }
   // The legion fights like an army: in ranks, with its strongest at the front.
   const kind = raid.kingdom || raid.roman ? "army" : (raid.kind ?? "party");
-  const { theirs, themBoost, tactic } = enemyLineup(raid.strength, kind, seed, state.era, biome);
-  const waves = planWaves({ seed, era: state.era, theirs, big: kind === "army" || raid.strength >= 10, ally: allyName(state, raid.kingdom) });
+  const smart = state.mode === "general";
+  const { theirs, themBoost, tactic } = enemyLineup(raid.strength, kind, seed, state.era, biome, smart ? { force: counterPlan(ours) } : {});
+  const waves = planWaves({ seed, era: state.era, theirs, big: kind === "army" || raid.strength >= 10, ally: allyName(state, raid.kingdom), more: moreWaves(state) });
   // Roman soldiers are drilled: better arms, and they hold their nerve where
   // raiders break and run.
-  if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { ...ourNerve(state), them: 0.6 }, waves, captain: "centurion" };
-  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state) };
+  if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { ...ourNerve(state), them: 0.6 }, waves, captain: "centurion", smart };
+  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart };
 }
 
 // What their leader in a battle is called, by era.
@@ -7468,6 +7588,8 @@ function updateRaids(state: GameState): GameState {
           : roll < 0.7 || burnable(state).length === 0
             ? "party"
             : "fire";
+    const allied = from_ ? pactOf(state, from_) : undefined;
+    const allyNews = allied && state.general?.war.includes(allied) ? [`Soldiers of ${kingdomName(state, allied)} sail with ${kingdomName(state, from_!)}'s army.`] : [];
     const strength = nameEggRaiders(
       state.nameEgg,
       Math.max(
@@ -7483,21 +7605,35 @@ function updateRaids(state: GameState): GameState {
             // A kingdom's army is as big as it keeps (a warlike people's is bigger).
             (from_ ? TEMPERS[kingdomInfo(state, from_).temper].army : 1) *
             // General mode: every kingdom we take makes the rest arm harder.
-            generalThreat(state),
+            generalThreat(state) *
+            // ...and a sworn ally at war with us sends its men along.
+            (allyNews.length ? 1 + PACTS.help : 1),
         ),
       ),
     );
     const early = ((countBuildings(state).watchfire ?? 0) > 0 ? WATCH_FIRE.warnTicks : 0) + (state.researched.includes("townwatch") ? 6 : 0);
     // Our warships meet them at sea first: some go down before they land,
     // and against a big fleet we may lose a ship.
+    // In General mode their own fleet escorts them: the better fleet wins,
+    // and only what gets past their warships can sink their transports.
     const fleet = warshipsOf(state);
-    const sunk = fleet ? Math.min(Math.floor(strength * WARSHIP.maxSink), Math.round(strength * WARSHIP.sink * fleet)) : 0;
-    const shipLost = fleet && strength > fleet * WARSHIP.outgunned && rand() < WARSHIP.lose ? 1 : 0;
+    const escort = from_ && state.mode === "general" ? seaFight(state, from_, rand) : null;
+    const escorted = !!escort?.theirs;
+    const reach = escorted ? Math.min(1, 2 * escort!.edge) * navyFactor(state) : 1;
+    const sunk = fleet ? Math.min(Math.floor(strength * WARSHIP.maxSink), Math.round(strength * WARSHIP.sink * fleet * reach)) : 0;
+    const shipLost = escorted ? escort!.lost : fleet && strength > fleet * WARSHIP.outgunned && rand() < WARSHIP.lose ? 1 : 0;
+    const ships = (n: number) => (n === 1 ? warshipName(state).toLowerCase() : `${n} ${warshipName(state).toLowerCase()}s`);
     const seaNews = fleet
-      ? [`Our ${fleet === 1 ? warshipName(state).toLowerCase() : `${fleet} ${warshipName(state).toLowerCase()}s`} met them at sea: ${sunk ? `${sunk} of them went down before they could land` : "they slipped past"}${shipLost ? ", but we lost a ship" : ""}.`]
-      : [];
+      ? [
+          escorted
+            ? `Our ${ships(fleet)} met ${escort!.theirs} of their warships at sea: ${escort!.sunk ? `we sank ${escort!.sunk}, ` : ""}${sunk ? `${sunk} of their soldiers went down before they could land` : "their transports slipped past"}${shipLost ? `, but we lost ${shipLost === 1 ? "a ship" : `${shipLost} ships`}` : ""}.`
+            : `Our ${ships(fleet)} met them at sea: ${sunk ? `${sunk} of them went down before they could land` : "they slipped past"}${shipLost ? ", but we lost a ship" : ""}.`,
+        ]
+      : escorted
+        ? [`${escort!.theirs} of their warships guard the landing, and we have none to meet them at sea.`]
+        : [];
     return {
-      ...state,
+      ...(escort?.sunk ? sinkTheirs(state, from_!, escort.sunk) : state),
       warships: fleet - shipLost,
       raid: {
         seaFight: fleet ? { sunk, lost: shipLost } : undefined,
@@ -7517,6 +7653,7 @@ function updateRaids(state: GameState): GameState {
       nextRaidTick: state.tick + Math.round((RAID_GAP.base + Math.floor(rand() * RAID_GAP.spread)) * gapFactor(state) * (state.mode === "general" ? kingMood(state).raidGap : 1)),
       lastBigTick: state.tick,
       log: [
+        ...allyNews,
         ...seaNews,
         from_
           ? `An army of ${kingdomName(state, from_)} (${strength - sunk}) is landing on the shore! ${revenge ? "They have come for revenge." : "They are at war with us."}${early ? " The lookouts in the watch tower saw them early." : ""}`
@@ -8646,7 +8783,15 @@ function step(state: GameState, action: Action): GameState {
     case "assault": {
       const error = action.mode === "raid" ? kingdomRaidError(state, action.kingdom) : conquestError(state, action.kingdom);
       if (error || state.mp) return state;
-      return { ...state, assault: { kingdom: action.kingdom, mode: action.mode, tick: state.tick } };
+      // General mode: first our fleet meets theirs at sea.
+      const sea = state.mode === "general" ? seaFight(state, action.kingdom, mulberry32(state.seed + state.tick * 89)) : null;
+      const fought = sea && (sea.ours || sea.theirs) ? sea : null;
+      const at = fought ? sinkTheirs({ ...state, warships: warshipsOf(state) - fought.lost }, action.kingdom, fought.sunk) : state;
+      return {
+        ...at,
+        assault: { kingdom: action.kingdom, mode: action.mode, tick: state.tick, sea: fought ? { ours: fought.ours, theirs: fought.theirs, sunk: fought.sunk, lost: fought.lost, shell: fought.shell, drowned: fought.drowned } : undefined },
+        log: fought ? [seaFightNews(state, action.kingdom, fought), ...state.log].slice(0, 30) : state.log,
+      };
     }
 
     case "declareWar": {
@@ -8657,7 +8802,7 @@ function step(state: GameState, action: Action): GameState {
         ...state,
         general: { ...g, war: [...g.war, action.kingdom], favour: Math.min(100, g.favour + GENERAL.favour.declare) },
         kingdoms: { ...state.kingdoms!, [action.kingdom]: { ...k, treaty: false, port: false, mood: Math.min(k.mood, DIPLOMACY.hostile - 20) } },
-        log: [`By order of King ${g.king}, we declare war on ${kingdomName(state, action.kingdom)}! Their armies will come for us too.`, ...state.log].slice(0, 30),
+        log: [`By order of King ${g.king}, we declare war on ${kingdomName(state, action.kingdom)}! Their armies will come for us too.${pactOf(state, action.kingdom) ? ` Their ally, ${kingdomName(state, pactOf(state, action.kingdom)!)}, will join them.` : ""}`, ...state.log].slice(0, 30),
       }));
     }
 
@@ -9812,6 +9957,8 @@ export function loadGame(): GameState | null {
     const parsed = JSON.parse(raw) as GameState;
     if (parsed.version !== SAVE_VERSION) return null;
     markSeal(parsed, localStorage.getItem(SEAL_KEY));
+    // General mode has no fog (older General saves had some).
+    if (parsed.mode === "general") for (const t of parsed.tiles) t.revealed = true;
     // Story mode is gone: a story save plays on as an ordinary game.
     delete (parsed as { story?: unknown }).story;
     // Mountains used to be tall pillars; older saves keep the new, lower base.

@@ -50,6 +50,16 @@ function landingRoute(tiles: Tile[], island: number, at: Tile): Route | null {
   return from ? { from, to: at } : null;
 }
 
+// From the horizon to a point on the water (a far realm's army landing):
+// straight out to sea beyond it, away from our town.
+function fromAfar(at: Tile | undefined, home: Tile): Route | null {
+  if (!at) return null;
+  const dx = at.x - home.x;
+  const dz = at.z - home.z;
+  const len = Math.hypot(dx, dz) || 1;
+  return { from: { x: at.x + (dx / len) * 22, z: at.z + (dz / len) * 22 }, to: at };
+}
+
 // One small ship: a hull, a mast and a striped sail. A round trip goes out for
 // the first half and comes home for the second; a one-way trip (an army) sails
 // in over `arrive` of the time and then lies at anchor. `side` spreads a
@@ -189,7 +199,9 @@ export function SeaTraffic({ state, home }: { state: GameState; home: Tile }) {
   const raided = state.revenge && state.raidedTick !== undefined && tick - state.raidedTick < RAID_VOYAGE ? state.revenge.kingdom : null;
   const army = state.raid?.kingdom ?? null;
   const armyLook = army ? kingdomInfo(state, army) : null;
-  const armyRoute = armyLook && state.raid ? landingRoute(tiles, armyLook.island, tiles[state.raid.fromTile]) : null;
+  // A far realm lives beyond the map: its fleet comes in from the horizon,
+  // on the side of the island it lands on.
+  const armyRoute = armyLook && state.raid ? (armyLook.island < 0 ? fromAfar(tiles[state.raid.fromTile], home) : landingRoute(tiles, armyLook.island, tiles[state.raid.fromTile])) : null;
   // Where a launch from a building starts: the open water beside it.
   const launchBy = (b: Tile | undefined) => (b ? tiles.filter((t) => !isLand(t.terrain) && t.terrain !== "river" && Math.hypot(t.x - b.x, t.z - b.z) < 1.9)[0] ?? b : undefined);
   const port = tiles.find((t) => t.building === "shipyard" || t.building === "harbour");
@@ -240,7 +252,7 @@ export function SeaTraffic({ state, home }: { state: GameState; home: Tile }) {
       {/* A kingdom's army: its ships sail in and lie off the shore while they fight. */}
       {army && armyRoute && state.raid && (
         <>
-          {[-1, 0, 1].map((side) => (
+          {[-2, -1, 0, 1, 2].map((side) => (
             <Ship
               key={`army-${side}`}
               route={armyRoute}
