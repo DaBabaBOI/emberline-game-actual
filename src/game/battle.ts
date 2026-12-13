@@ -340,6 +340,9 @@ export interface BattleSetup {
   // one leads, tougher and never breaking, and runners rally to him. Bring
   // him down and they all lose heart.
   captain?: string;
+  // A clever foe (General mode): they gang up on the wounded, shoot our
+  // bowmen first, ride round for our archers and go for our chief.
+  smart?: boolean;
 }
 
 // The leader of theirs (see BattleSetup.captain): this much more life, from
@@ -693,12 +696,28 @@ function pickTarget(sim: BattleSim, f: Fighter) {
   let best = -1;
   let bestD = Infinity;
   const riding = FIGHTERS[f.kind].charge;
+  // (A clever foe: how many of theirs are already on each of ours.)
+  let ganged: Map<number, number> | undefined;
+  if (sim.setup.smart && f.side === "them") {
+    ganged = new Map();
+    for (const m of sim.fighters) if (m.alive && m.side === f.side && m.id !== f.id && m.target >= 0) ganged.set(m.target, (ganged.get(m.target) ?? 0) + 1);
+  }
   for (const o of sim.fighters) {
     if (!o.alive || o.side === f.side) continue;
     let d = Math.hypot(o.x - f.x, o.z - f.z);
     // Our people leave walls and towers alone, unless one is right in their way.
     if (f.side === "us" && FIGHTERS[o.kind].still && d > 0.6) continue;
     if (riding && shoots(o.kind)) d *= 0.7;
+    // A clever foe picks its targets: the wounded (finish them), the one
+    // their friends are already on (gang up), our bowmen (from range or on
+    // horseback) and our chief (break our heart).
+    if (sim.setup.smart && f.side === "them" && !o.routed) {
+      d *= 0.65 + 0.35 * (o.hp / Math.max(1, o.maxHp));
+      if (shoots(f.kind) && shoots(o.kind)) d *= 0.7;
+      if (o.kind === "chief") d *= 0.85;
+      const on = ganged?.get(o.id) ?? 0;
+      if (on > 0 && on < 4) d *= 0.85;
+    }
     // Runners are chased only when nobody still fighting is near (riders ride them down).
     if (o.routed) d = riding ? d * 1.2 : d * 2.5 + 0.5;
     if (d < bestD) {
@@ -1375,21 +1394,46 @@ export function enemyLineup(
   return { theirs: theirs.map((p) => fitSpot(field, p)), themBoost: scale, tactic };
 }
 
+// A clever foe reads our army before it lines up: against many bowmen it
+// closes fast round the flanks; against a wall of spears it shoots first;
+// against riders it comes at us head on. (A plan only, if their fighters
+// can play it: see enemyLineup's `force`.)
+export function counterPlan(ours: Placed[]): Tactic | undefined {
+  const mobile = ours.filter((p) => !FIGHTERS[p.kind].still && p.kind !== "chief");
+  if (mobile.length < 4) return undefined;
+  const share = (pred: (k: FighterKind) => boolean) => mobile.filter((p) => pred(p.kind)).length / mobile.length;
+  if (share(shoots) >= 0.3) return "flank";
+  if (share((k) => !!FIGHTERS[k].charge) >= 0.3) return "wedge";
+  if (share((k) => k === "spearman") >= 0.5) return "volley";
+  return "rush";
+}
+
 // Twists, so no two big fights go the same way: more of theirs over a hill
 // partway through (a relief force from behind, when we attack them), and
 // friends of ours riding in when a kingdom we have a treaty with is near.
 // From the Bronze Age on; seeded, so a replay sees the same.
-export function planWaves(o: { seed: number; era: number; theirs: Placed[]; attack?: "raid" | "conquer"; big: boolean; ally?: string }): Wave[] {
+// `more`: in a war mode, more of theirs always come (1), and on hard a second
+// wave from the other side as well (2).
+export function planWaves(o: { seed: number; era: number; theirs: Placed[]; attack?: "raid" | "conquer"; big: boolean; ally?: string; more?: number }): Wave[] {
   const rand = mulberry32(o.seed * 31 + 11);
   const out: Wave[] = [];
   const mobile = o.theirs.filter((p) => !FIGHTERS[p.kind].still);
   const flank = (): "left" | "right" => (rand() < 0.5 ? "left" : "right");
-  const theirChance = o.attack === "conquer" ? 0.55 : o.attack === "raid" ? 0.35 : o.big ? 0.5 : 0.2;
+  const more = o.more ?? 0;
+  const theirChance = more >= 1 ? 1 : o.attack === "conquer" ? 0.55 : o.attack === "raid" ? 0.35 : o.big ? 0.5 : 0.2;
   if (o.era >= 1 && mobile.length >= 5 && rand() < theirChance) {
     const pool = mobile.map((p) => p.kind).filter((k) => !shoots(k));
     const n = Math.max(3, Math.min(10, Math.round(mobile.length * (0.25 + rand() * 0.15))));
     const kinds = Array.from({ length: n }, () => pool[Math.floor(rand() * pool.length)] ?? "raider");
-    out.push({ at: 6 + Math.floor(rand() * 8), side: "them", from: o.attack ? "back" : flank(), kinds });
+    const from = o.attack ? "back" : flank();
+    // When more come, the first wave comes sooner, so the fight is still on.
+    out.push({ at: more >= 1 ? 4 + Math.floor(rand() * 4) : 6 + Math.floor(rand() * 8), side: "them", from, kinds });
+    if (more >= 2) {
+      const m = Math.max(3, Math.round(n * 0.7));
+      const second = Array.from({ length: m }, () => pool[Math.floor(rand() * pool.length)] ?? "raider");
+      const other: Wave["from"] = from === "left" ? "right" : from === "right" ? "left" : flank();
+      out.push({ at: 9 + Math.floor(rand() * 3), side: "them", from: other, kinds: second });
+    }
   }
   if (o.ally && o.era >= 1 && rand() < (o.attack ? 0.3 : 0.4)) {
     const n = 3 + Math.floor(rand() * 4);

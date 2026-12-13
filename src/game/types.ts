@@ -359,6 +359,8 @@ export interface GameState {
     defended: number;
     siege: number;
     foughtAt: number;
+    // When enemy kingdoms next swear an alliance against us.
+    pactAt?: number;
     // How well drilled the army is (0-100), when it was last drilled, and
     // what the armoury has made (older saves have none).
     drill?: number;
@@ -440,12 +442,14 @@ export interface GameState {
   realms?: { age: number; work: number; found: number };
   // A new weapon age just came in (its title card), and the realms it found.
   ageNews?: { age: number; found: KingdomId[]; tick: number } | null;
-  kingdoms?: Record<KingdomId, { mood: number; treaty: boolean; giftTick?: number; conquered?: boolean; met?: number; hurt?: number; port?: boolean }>;
+  // `pact` (General mode): the kingdom it has sworn an alliance with against us.
+  kingdoms?: Record<KingdomId, { mood: number; treaty: boolean; giftTick?: number; conquered?: boolean; met?: number; hurt?: number; port?: boolean; pact?: KingdomId; sunk?: number; sunkAt?: number }>;
   // Warships in our fleet (see WARSHIP).
   warships?: number;
   // Our army sailing against a people (a raid or a conquest), fought out on
   // their island; the game waits until it's done.
-  assault?: { kingdom: KingdomId; mode: "raid" | "conquer"; tick: number } | null;
+  // `sea`: how the fight at sea went before the landing (General mode).
+  assault?: { kingdom: KingdomId; mode: "raid" | "conquer"; tick: number; sea?: SeaFight } | null;
   // The port we opened last (for the camera shot of the ship docking).
   portOpened?: { kingdom: KingdomId; tick: number } | null;
   // An endless world (world.ts): its seed and the chunks made so far. Missing
@@ -710,3 +714,8 @@ export interface GameState {
   nextEventTick: number;
   log: string[];
 }
+
+// A fight at sea before a landing: our warships against theirs (`ours` and
+// `theirs` ships), theirs `sunk`, ours `lost`, how much our ships weakened
+// their defenders (`shell`, 0-1) and what share of our landing force drowned.
+export type SeaFight = { ours: number; theirs: number; sunk: number; lost: number; shell: number; drowned: number };

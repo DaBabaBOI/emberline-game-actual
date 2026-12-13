@@ -11,6 +11,13 @@ export const UPDATES: Update[] = [
     items: [
       "The King no longer throws you in the cells for one sharp word, on any difficulty. A question like \"why tho?\" or \"how come?\" is never an insult or insolence: at most he finds it a little rude. When he orders the cells over a single line, the guards stay put; only real insolence after a run of it in a row, or when he is already furious with you, gets you thrown in. Swearing is still instant execution.",
       "Flattering the King twice in a row no longer makes him angry: praise always pleases him at first, a third compliment in a row pleases him only a little, and after that he waves it off. Only praise that plainly mocks him (\"so wise lol\") counts as insolence.",
+      "General mode: every battle now has more enemies pouring in partway through (\"horns, more of them\"), and on hard a second wave comes from the other side. Before, this only happened in some battles, by chance.",
+      "General mode: no more fog. The whole map is known from the start, and older saves are revealed when loaded.",
+      "You can now see far realms' armies sailing in to invade: their fleet comes in from the open sea and lands on our shore.",
+      "Your warriors recover much faster between attacks in General mode, and the button says how many seconds are left.",
+      "Smarter enemies in General mode: they gang up on wounded fighters, go for your archers and your chief, and pick a battle plan that counters how you lined up.",
+      "Enemy alliances: kingdoms that hate us swear pacts with one another. War with one is war with both, each sends men to help the other (attacking or defending), and the War cards show who is allied with whom.",
+      "Naval warfare: every kingdom now keeps a fleet (shown on its War card next to ours). Before you land, the fleets fight at sea: win and you sink some of theirs and your ships shell their defenders; lose and you lose ships and some warriors drown. Invading armies come with their own warships, so a bigger fleet of ours sinks more of them before they land.",
     ],
   },
   {
