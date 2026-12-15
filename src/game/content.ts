@@ -4774,3 +4774,37 @@ export const HISTORY: { year: number; text: string }[] = [
 export const REAL_CO2: [number, number][] = [
   [1850, 285], [1875, 289], [1900, 296], [1925, 305], [1950, 311], [1960, 317], [1970, 326], [1980, 339], [1990, 354], [2000, 370], [2010, 390], [2020, 413],
 ];
+
+// ---- General mode's late game: once the King's set orders are done ----
+export const LATE = {
+  // Conquered lands grow restless (faster the more we hold, and on harder
+  // games); soldiers posted there keep them down. Warned at `warn`, they rise at 100.
+  unrest: {
+    rate: 0.22,
+    perLand: 0.15,
+    perGuard: 0.07,
+    warn: 70,
+    step: 5,
+    calm: 40,
+    calmCost: 100,
+    calmPerEra: 20,
+    retaken: 30,
+    rebelHurt: 0.35,
+    diff: { first: 0.5, easy: 0.75, normal: 1, hard: 1.3 } as Record<string, number>,
+  },
+  // The strongest free kingdom becomes a rival empire: it makes weaker ones
+  // bow to it (and grows stronger) and lays siege to our lands.
+  rival: { first: 220, every: 380, siegeTicks: 140, force: 0.7, might: 0.2, maxMight: 1, guard: 3, relieve: 0.9, hurt: 0.3 },
+  // Plots at court: a Duke plots against the King, or accuses us.
+  plot: { first: 300, every: 520, ticks: 170, warn: 0.75, warnSpies: 0.95, join: 0.45, coup: 0.4, answer: 140, answerPerEra: 30, reward: 150 },
+  coupAbroad: { first: 380, every: 460 },
+  events: { first: 160, every: 330 },
+  dukes: [
+    { duke: "Duke Godwin of Wessmark", king: "Godwin the Usurper" },
+    { duke: "Duke Ragnall of the Fens", king: "Ragnall the Cunning" },
+    { duke: "Duke Edric of Highmoor", king: "Edric the Wild" },
+    { duke: "Duke Morcar of Ashford", king: "Morcar Ironhand" },
+    { duke: "Duke Tostig the Black", king: "Tostig the Black" },
+  ],
+  rewards: { hold: 200, raids: 200, sea: 240, rescue: 220, treaty: 180, rebels: 260, relieve: 260 } as Record<string, number>,
+};

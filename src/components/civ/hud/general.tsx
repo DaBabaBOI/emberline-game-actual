@@ -53,6 +53,20 @@ import {
   orderDueIn,
   orderReward,
   titleName,
+  answerCost,
+  calmCost,
+  calmError,
+  dukeOf,
+  garrisonError,
+  giftCost,
+  giftError,
+  haltOf,
+  overlordOf,
+  plotChoiceError,
+  relieveError,
+  relieveOdds,
+  treatyError,
+  unrestRate,
 } from "@/game/engine";
 import type { KingdomId, Resources } from "@/game/types";
 import type { IconId } from "@/game/sprites";
@@ -154,7 +168,7 @@ export function ModeIntro() {
 // General mode, in the HUD: the King's favour, his order, and the way to the
 // war council and to him.
 export function GeneralCard() {
-  const { state, setPanel } = useGame();
+  const { state, dispatch, setPanel } = useGame();
   const g = state.general;
   if (!g) return null;
   const order = generalOrder(state);
@@ -200,6 +214,7 @@ export function GeneralCard() {
           </div>
         </div>
       )}
+      <LateNotices state={state} dispatch={dispatch} openWar={() => setPanel("war")} />
       <div className="mt-2 grid grid-cols-2 gap-1.5">
         <button type="button" onClick={() => setPanel("war")} className="pixel-btn font-pixel bg-red-800 px-2 py-1 text-sm text-white hover:bg-red-700" data-testid="open-war-council">
           War council
@@ -211,6 +226,72 @@ export function GeneralCard() {
     </div>
   );
 }
+
+// The late game on the King's card: what holds the army back, a plot or an
+// accusation at court (with our choices), a siege, and lands close to revolt.
+type Game = ReturnType<typeof useGame>;
+function LateNotices({ state, dispatch, openWar }: { state: Game["state"]; dispatch: Game["dispatch"]; openWar: () => void }) {
+  const g = state.general!;
+  const halt = haltOf(state);
+  const secs = (ticks: number) => Math.ceil((ticks * 1.5) / Math.max(1, state.speed || 1));
+  const sieges = (Object.keys(state.kingdoms ?? {}) as KingdomId[]).filter((id) => state.kingdoms![id].conquered && state.kingdoms![id].siege);
+  const restless = (Object.keys(state.kingdoms ?? {}) as KingdomId[]).filter((id) => state.kingdoms![id].conquered && (state.kingdoms![id].unrest ?? 0) >= 60);
+  const choice = (id: "warn" | "join" | "stay" | "answer" | "ignore", label: string, tone: string, title?: string) => (
+    <button type="button" disabled={!!plotChoiceError(state, id)} onClick={() => dispatch({ type: "plotChoice", choice: id })} className={cn("pixel-btn px-1.5 py-1 text-[11px] text-white disabled:opacity-45", tone)} title={title} data-testid={`plot-${id}`}>
+      {label}
+    </button>
+  );
+  return (
+    <>
+      {halt && (
+        <div className="mt-1.5 border-l-4 border-sky-700 bg-sky-50 px-2 py-1 text-[11px]" data-testid="general-halt">
+          <span className="font-semibold">{halt.why}.</span> No attacks for {secs(halt.until - state.tick)}s.
+        </div>
+      )}
+      {g.plot && (
+        <div className="mt-1.5 border-l-4 border-purple-800 bg-purple-50 px-2 py-1 text-[11px]" data-testid="general-plot">
+          <div className="font-pixel font-semibold">A plot against the King</div>
+          <p className="italic text-stone-700">
+            {dukeOf(g.plot.duke).duke} plans to seize the throne and wants your army. Decide in {secs(g.plot.until - state.tick)}s.
+          </p>
+          <div className="mt-1 grid grid-cols-3 gap-1">
+            {choice("warn", "Warn the King", "bg-emerald-700", "Usually he believes you, and rewards you")}
+            {choice("join", "Join the plot", "bg-red-800", "A new King who owes you, if it works. If it fails, the headsman")}
+            {choice("stay", "Stay out", "bg-stone-600", "The plot may work, or fail, without you")}
+          </div>
+        </div>
+      )}
+      {g.accused && (
+        <div className="mt-1.5 border-l-4 border-red-800 bg-red-50 px-2 py-1 text-[11px]" data-testid="general-accused">
+          <div className="font-pixel font-semibold">Accused of plotting</div>
+          <p className="italic text-stone-700">
+            {dukeOf(g.accused.duke).duke} tells the King you plot against him. Answer in {secs(g.accused.until - state.tick)}s, or he may believe it.
+          </p>
+          <div className="mt-1 grid grid-cols-2 gap-1">
+            {choice("answer", `Answer the charges (${answerCost(state)} ${coinName(state)})`, "bg-emerald-700", plotChoiceError(state, "answer") ?? undefined)}
+            {choice("ignore", "Let them stand", "bg-stone-600")}
+          </div>
+        </div>
+      )}
+      {(sieges.length > 0 || restless.length > 0) && (
+        <button type="button" onClick={openWar} className="mt-1.5 w-full border-l-4 border-red-700 bg-red-50 px-2 py-1 text-left text-[11px]" data-testid="general-trouble">
+          {sieges.map((id) => (
+            <span key={id} className="block font-semibold text-red-900">
+              {capitalise(kingdomName(state, state.kingdoms![id].siege!.by))} besieges {kingdomName(state, id)}: falls in {secs(state.kingdoms![id].siege!.until - state.tick)}s.
+            </span>
+          ))}
+          {restless.map((id) => (
+            <span key={id} className="block text-red-800">
+              {capitalise(kingdomName(state, id))} is close to revolt ({Math.round(state.kingdoms![id].unrest ?? 0)}%).
+            </span>
+          ))}
+          <span className="block text-[10px] underline">Open the war council</span>
+        </button>
+      )}
+    </>
+  );
+}
+const capitalise = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // Independence, in the HUD: the three goals and how each is going.
 export function FreeGoalsLine() {
@@ -423,6 +504,13 @@ export function WarCouncilPanel() {
                   </span>
                   <span className={cn("px-1.5 text-[11px] text-white", k.conquered ? "bg-[#5b6f8a]" : atWar ? "bg-red-800" : "bg-stone-500")}>{k.conquered ? "ours" : atWar ? "at war" : moodOf(k.mood)}</span>
                 </div>
+                {!k.conquered && (g.rival === id || k.rebel || overlordOf(state, id)) && (
+                  <p className="mb-1 flex flex-wrap gap-1 text-[10px]" data-testid={`late-${id}`}>
+                    {g.rival === id && <span className="bg-purple-900 px-1 text-white">Rival empire{k.might ? ` (+${Math.round(k.might * 100)}% army)` : ""}</span>}
+                    {k.rebel && <span className="bg-red-900 px-1 text-white">Rebels</span>}
+                    {overlordOf(state, id) && <span className="bg-stone-700 px-1 text-white">Bows to {kingdomName(state, overlordOf(state, id)!).replace(/^the /, "")}</span>}
+                  </p>
+                )}
                 {!k.conquered && (
                   <p className="mb-1 text-[11px] text-stone-700">
                     Army: about {kingdomArmy(state, id)}. Fleet: {kingdomFleet(state, id)} warships (ours: {warshipsOf(state)}).
@@ -475,6 +563,17 @@ export function WarCouncilPanel() {
                   </div>
                 )}
                 {k.conquered && <p className="text-[11px] text-emerald-800">Taken for the King. They pay tribute now.</p>}
+                {k.conquered && g.lateAt !== undefined && <HeldLand state={state} dispatch={dispatch} id={id} />}
+                {!k.conquered && !atWar && g.lateAt !== undefined && (
+                  <div className="mt-1 grid grid-cols-2 gap-1">
+                    <button type="button" disabled={!!giftError(state, id)} onClick={() => dispatch({ type: "gift", kingdom: id })} className="pixel-btn bg-amber-700 px-1.5 py-1 text-[11px] text-white disabled:opacity-45" title={giftError(state, id) ?? "They like us better"} data-testid={`gift-${id}`}>
+                      Send gifts ({giftCost(state, id).currency ?? 0})
+                    </button>
+                    <button type="button" disabled={!!treatyError(state, id)} onClick={() => dispatch({ type: "treaty", kingdom: id })} className="pixel-btn bg-emerald-700 px-1.5 py-1 text-[11px] text-white disabled:opacity-45" title={treatyError(state, id) ?? "Peace and trade"} data-testid={`treaty-${id}`}>
+                      {k.treaty ? "Treaty signed" : "Sign a treaty"}
+                    </button>
+                  </div>
+                )}
               </div>
             );
           })}
@@ -483,6 +582,53 @@ export function WarCouncilPanel() {
           A raid weakens their army and brings back loot; a conquest takes their island, but many fall at their walls. At war, their armies land on our shore too.
         </p>
       </div>
+    </div>
+  );
+}
+
+// One of our lands (late game): how restless it is, the soldiers posted
+// there, paying to calm it, and a siege to break.
+function HeldLand({ state, dispatch, id }: { state: Game["state"]; dispatch: Game["dispatch"]; id: KingdomId }) {
+  const k = state.kingdoms![id];
+  const unrest = Math.round(k.unrest ?? 0);
+  const rate = unrestRate(state, id);
+  const siege = k.siege;
+  const relieve = siege ? relieveError(state, id) : null;
+  return (
+    <div className="mt-1 text-[11px]" data-testid={`held-${id}`}>
+      <div className="flex items-center gap-1.5">
+        <span className="w-14 shrink-0">Unrest</span>
+        <div className="h-2 flex-1 border border-[#140e0a] bg-white">
+          <div className={cn("h-full", unrest >= 70 ? "bg-red-700" : unrest >= 40 ? "bg-amber-600" : "bg-emerald-600")} style={{ width: `${unrest}%` }} />
+        </div>
+        <span className="font-num w-16 text-right" title="At 100 they rise in rebellion">
+          {unrest}% {rate > 0.005 ? "▲" : rate < -0.005 ? "▼" : ""}
+        </span>
+      </div>
+      <div className="mt-1 flex items-center gap-1">
+        <span className="flex-1">Soldiers posted: {k.garrison ?? 0}</span>
+        <button type="button" disabled={!!garrisonError(state, id, -1)} onClick={() => dispatch({ type: "garrison", kingdom: id, change: -1 })} className="pixel-btn bg-stone-600 px-1.5 text-white disabled:opacity-45" title={garrisonError(state, id, -1) ?? "Bring 5 home"} data-testid={`garrison-less-${id}`}>
+          -5
+        </button>
+        <button type="button" disabled={!!garrisonError(state, id, 1)} onClick={() => dispatch({ type: "garrison", kingdom: id, change: 1 })} className="pixel-btn bg-[#5b6f8a] px-1.5 text-white disabled:opacity-45" title={garrisonError(state, id, 1) ?? "Post 5 there: they keep the peace, and hold the walls in a siege"} data-testid={`garrison-more-${id}`}>
+          +5
+        </button>
+        <button type="button" disabled={!!calmError(state, id)} onClick={() => dispatch({ type: "calmLand", kingdom: id })} className="pixel-btn bg-amber-700 px-1.5 text-white disabled:opacity-45" title={calmError(state, id) ?? "Pay their lords and feed their poor"} data-testid={`calm-${id}`}>
+          Calm ({calmCost(state)})
+        </button>
+      </div>
+      {siege && (
+        <button
+          type="button"
+          disabled={!!relieve}
+          onClick={() => dispatch({ type: "relieveSiege", kingdom: id })}
+          className="pixel-btn mt-1 flex w-full justify-between bg-red-800 px-2 py-1 text-left text-white disabled:opacity-45"
+          data-testid={`relieve-${id}`}
+        >
+          <span>Break the siege ({siege.force} besiegers)</span>
+          <span className="text-[11px]">{relieve ?? `all ${state.soldiers} · ${looks(Math.round(relieveOdds(state, id) * 100))}`}</span>
+        </button>
+      )}
     </div>
   );
 }

@@ -14,6 +14,10 @@ export const UPDATES: Update[] = [
       "Weather at sea: dead calm (no ramming or fire ships), a strong wind for one side, fog banks (blind firing and boarding) and storms (ships founder). Partway through, anything can happen: their ally's ships or ships held back in harbour sail in, a coastal fort joins whoever holds the shore side, a squall capsizes ships, or the chasing side runs onto a reef. Their warships also escort their invasions, and a sea battle is fought off our coast.",
       "Lose at sea and you lose ships and some of your landing force drowns; your captains break off rather than lose every ship. Win and their fleet takes a while to rebuild, and your guns shell their defenders.",
       "General mode's calendar runs at a general's pace (about a year every 30 seconds) and no longer stalls near 1750.",
+      "General mode's late game (once the King's first seven orders are done) is no longer just conquering one kingdom after another. The King sets different missions each time: conquer a kingdom, beat back landings, win raids, sink their ships, rescue his envoys, make peace with a kingdom, crush rebels or break a siege.",
+      "Conquered lands grow restless, faster the more you hold. Post soldiers there or pay to calm them from the war council, or they rise in rebellion and you must take them back.",
+      "The strongest free kingdom becomes a rival empire: it makes weaker kingdoms bow to it (and fight for it), grows stronger, and lays siege to your lands. Break the siege with your army, or hope the soldiers posted there hold.",
+      "Plots and coups: a Duke plots to seize the throne and wants your army (warn the King, join the plot, or stay out of it), Dukes accuse you of treason, and coups abroad bring rulers who make peace with you or warlords who declare war. Winter storms, camp fever, mutinies and the King's summons hold your army back for a while.",
     ],
   },
   {
