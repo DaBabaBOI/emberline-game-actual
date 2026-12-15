@@ -8,6 +8,7 @@ import { useGame } from "@/components/civ/game-provider";
 import { Figures, type Agent } from "@/components/civ/world/figures";
 import { useHoldWorld } from "@/components/civ/cutscene/active";
 import { PixelIcon } from "@/components/civ/pixel-icon";
+import { SeaBattleScene } from "./sea-battle";
 import { amountText, assaultRoster, assaultSetup, battleRoster, commandSetup, commanding, kingdomInfo, kingdomLoot, kingdomName, raidSpoils, seaFightNews } from "@/game/engine";
 import {
   BIOMES,
@@ -161,6 +162,9 @@ function BattleScreen() {
   const [placed, setPlaced] = useState<Placed[]>(() => autoLineup(roster, preview.seed, preview.biome));
   const [tool, setTool] = useState<FighterKind | "erase">("warrior");
   const [phase, setPhase] = useState<Phase>("deploy");
+  // The sea battle before it (General mode), watched once.
+  const seaBattle = assault ? assault.sea?.battle : raid?.seaFight?.battle;
+  const [seaSeen, setSeaSeen] = useState(false);
   // How the army starts: charging, or holding where they were put.
   const [stance, setStance] = useState<"charge" | "hold">("charge");
   const [speed, setSpeed] = useState(1);
@@ -812,6 +816,13 @@ function BattleScreen() {
           </div>
           <span className="absolute bottom-[16vh] right-3 text-[11px] text-white/70">Click or press a key to skip</span>
         </div>
+      )}
+      {seaBattle && !seaSeen && (
+        <SeaBattleScene
+          battle={seaBattle}
+          title={assault ? `Sea battle off ${kingdomName(state, assault.kingdom).replace(/^the /, "")}` : raid?.kingdom ? `Sea battle: ${kingdomName(state, raid.kingdom).replace(/^the /, "")}'s fleet` : "Sea battle"}
+          onDone={() => setSeaSeen(true)}
+        />
       )}
     </div>
   );

@@ -138,7 +138,20 @@ export const WARSHIP = {
 // `rebuild` ticks) and our ships shell their defenders (`shell` each, at most
 // `maxShell`); losing sinks some of ours (`sinkOurs` of the fleet at worst)
 // and drowns up to `drown` of the landing force.
-export const NAVAL = { base: 1, perEra: 0.8, ring: 0.4, rebuild: 160, theirSink: 0.5, sinkOurs: 0.4, shell: 0.04, maxShell: 0.3, drown: 0.12 };
+export const NAVAL = {
+  // Ships a kingdom keeps: (base + perEra x era) x (1 + ring per ring out), x its
+  // fleet kind's size and the difficulty; and they build to match ours.
+  base: 1.5,
+  perEra: 0.9,
+  ring: 0.4,
+  size: { first: 0.6, easy: 0.75, normal: 1, hard: 1.15 } as Record<string, number>,
+  match: { first: 0.4, easy: 0.6, normal: 0.8, hard: 1 } as Record<string, number>,
+  // Ticks for them to rebuild one ship we sank.
+  rebuild: { first: 160, easy: 130, normal: 90, hard: 60 } as Record<string, number>,
+  // Their guns against ours (ours x doctrine).
+  guns: { first: 0.8, easy: 0.9, normal: 1, hard: 1.12 } as Record<string, number>,
+  doctrine: 1.4,
+};
 // How warfare grows: each step a new way of fighting (shown in the army menu).
 export const WARFARE_LEVELS: { name: string; needs: string | null; what: string }[] = [
   { name: "Clubs and fists", needs: null, what: "Warriors" },
@@ -4498,6 +4511,8 @@ export const LAST = {
 export const PACTS = { first: 260, every: 520, help: 0.3 };
 
 export const GENERAL = {
+  // Years go by at a general's pace (about two a minute), never stopping.
+  yearsPerTick: 0.05,
   startYear: 1250,
   population: 34,
   soldiers: 8,

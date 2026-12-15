@@ -161,6 +161,7 @@ import { cureHint, diseaseName, isCalm, maybeOutbreak, sickShare, stepDisease } 
 import { hexDistance } from "./hex";
 import { generateMap, ISLANDS, isLand, revealAround, riverPath, terrainHeight } from "./map";
 import { mulberry32 } from "./noise";
+import { FLEETS, SEA_WEATHER, seaBattle, type FleetKind, type SeaBattle, type SeaWeather } from "./sea";
 import { COUNCIL, LAWS, leanOn } from "./council";
 import { ECONOMY, FORTUNES, INCOME, LEVELS, economyEffects, economyMood, hasEconomy, incomeOf, levelFor, startingLuck, unpaid, wageBill } from "./economy";
 import { MAX_FIGHTERS, counterPlan, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
@@ -2653,43 +2654,74 @@ const navyFactor = (state: GameState) => (studied(state, "navy") ? 2 : 1);
 export function seaFightNews(state: GameState, id: KingdomId, f: SeaFight) {
   const ship = (n: number) => `${n} ${warshipName(state).toLowerCase()}${n === 1 ? "" : "s"}`;
   const name = kingdomName(state, id);
-  if (!f.ours) return `${capital(name)}'s ${f.theirs} warships met our landing boats with no ships of ours to guard them${f.drowned ? `: about ${Math.round(f.drowned * 100)}% of our warriors drowned` : ""}.`;
+  const fleet = (n: number) => `${name}'s fleet (${n} ${f.battle ? FLEETS[f.battle.kind].ships : "warships"})`;
+  const weather = f.battle && f.battle.weather !== "calm" ? `, ${SEA_WEATHER[f.battle.weather].name.toLowerCase()}` : "";
+  if (!f.ours) return `${capital(fleet(f.theirs))} fell on our landing boats with no ships of ours to guard them${f.drowned ? `: about ${Math.round(f.drowned * 100)}% of our warriors drowned` : ""}.`;
   if (!f.theirs) return `${capital(name)} has no fleet left: our ${ship(f.ours)} shelled their defenders before we landed.`;
-  const won = f.shell > 0 || f.sunk > f.lost;
+  const won = (f.battle ? f.battle.edge > 0.5 : f.sunk > f.lost) || f.shell > 0;
+  const taken = f.battle?.taken ? ` (${f.battle.taken} boarded and taken)` : "";
   return won
-    ? `Our ${ship(f.ours)} beat ${name}'s fleet at sea: ${f.sunk} of their ${f.theirs} ships sank${f.lost ? `, we lost ${f.lost}` : ""}${f.shell >= 0.03 ? `, and our guns shelled their defenders (${Math.round(f.shell * 100)}% weaker)` : ""}.`
-    : `${capital(name)}'s fleet (${f.theirs} ships) beat ours at sea: we lost ${f.lost} of ${f.ours}${f.sunk ? ` and sank ${f.sunk}` : ""}${f.drowned ? `, and about ${Math.round(f.drowned * 100)}% of our warriors drowned` : ""}.`;
+    ? `Sea battle${weather}: our ${ship(f.ours)} beat ${fleet(f.theirs)}: ${f.sunk} of theirs sank${f.lost ? `, we lost ${f.lost}${taken}` : ""}${f.shell >= 0.03 ? `, and our guns shelled their defenders (${Math.round(f.shell * 100)}% weaker)` : ""}${f.drowned ? `; about ${Math.round(f.drowned * 100)}% of our warriors drowned` : ""}.`
+    : `Sea battle${weather}: ${fleet(f.theirs)} beat ours: we lost ${f.lost} of ${f.ours}${taken}${f.sunk ? ` and sank ${f.sunk}` : ""}${f.drowned ? `, and about ${Math.round(f.drowned * 100)}% of our warriors drowned` : ""}.`;
+}
+
+// Each kingdom keeps its own kind of fleet: traders and fishers sail fast
+// raiders, proud peoples heavy warships, warlike ones love fire ships.
+export function fleetKind(state: GameState, id: KingdomId): FleetKind {
+  const temper = kingdomInfo(state, id).temper;
+  const pick = Math.abs([...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, state.seed)) % 3;
+  const by: Record<string, FleetKind[]> = { traders: ["light", "mixed", "light"], peaceful: ["light", "mixed", "mixed"], proud: ["heavy", "mixed", "heavy"], warlike: ["fire", "heavy", "fire"] };
+  return (by[temper] ?? ["mixed", "mixed", "mixed"])[pick];
 }
 
 // How many warships a kingdom keeps (General mode; none elsewhere), less the
-// ones we sank and they have not yet rebuilt.
+// ones we sank and they have not yet rebuilt. They build to match our fleet.
 export function kingdomFleet(state: GameState, id: KingdomId) {
   const k = state.kingdoms?.[id];
   if (state.mode !== "general" || !k || k.conquered) return 0;
   const info = kingdomInfo(state, id);
-  const kept = Math.round((NAVAL.base + NAVAL.perEra * state.era) * (1 + NAVAL.ring * (info.ring - 1)) * TEMPERS[info.temper].army * generalThreat(state));
-  const sunk = Math.max(0, (k.sunk ?? 0) - Math.floor((state.tick - (k.sunkAt ?? state.tick)) / NAVAL.rebuild));
-  return Math.max(0, kept - sunk);
+  const d = state.difficulty;
+  const size = FLEETS[fleetKind(state, id)].size * (NAVAL.size[d] ?? 1);
+  const kept = (NAVAL.base + NAVAL.perEra * state.era) * (1 + NAVAL.ring * (info.ring - 1)) * TEMPERS[info.temper].army * generalThreat(state) * size;
+  const matched = warshipsOf(state) * (NAVAL.match[d] ?? 1) * FLEETS[fleetKind(state, id)].size;
+  const sunk = Math.max(0, (k.sunk ?? 0) - Math.floor((state.tick - (k.sunkAt ?? state.tick)) / (NAVAL.rebuild[d] ?? 90)));
+  return Math.max(0, Math.round(Math.max(kept, matched)) - sunk);
 }
 
-// Our warships against theirs. `edge`: how the fight leans our way (0-1).
-export function seaFight(state: GameState, id: KingdomId, rand: () => number): SeaFight & { edge: number } {
+// Our warships against theirs, fought out in rounds (sea.ts). `coast`: near
+// their shore (our landing) or ours (their invasion).
+export function seaFight(state: GameState, id: KingdomId, rand: () => number, coast: "theirs" | "ours" = "theirs"): SeaFight & { edge: number; transports: number } {
   const ours = warshipsOf(state);
   const theirs = kingdomFleet(state, id);
-  const might = ours * navyFactor(state) * (0.8 + rand() * 0.4);
-  const edge = !theirs ? (ours ? 1 : 0) : might / (might + theirs);
-  const sunk = ours && theirs ? Math.min(theirs, Math.round(theirs * edge * NAVAL.theirSink + (edge > 0.5 ? 0.5 : 0))) : 0;
-  const lost = theirs ? Math.min(ours, Math.round(ours * NAVAL.sinkOurs * (1 - edge))) : 0;
-  const shell = ours ? Math.min(NAVAL.maxShell, NAVAL.shell * ours * navyFactor(state) * Math.max(0, 2 * edge - 1)) : 0;
-  const drowned = theirs >= 2 ? Math.round(NAVAL.drown * Math.max(0, 1 - 2 * edge) * 100) / 100 : 0;
-  return { ours, theirs, sunk, lost, shell, drowned, edge };
+  const kind = fleetKind(state, id);
+  const roll = rand();
+  const weather: SeaWeather = roll < 0.3 ? "calm" : roll < 0.45 ? "windUs" : roll < 0.6 ? "windThem" : roll < 0.8 ? "fog" : "storm";
+  const ally = pactOf(state, id);
+  const counts = countBuildings(state);
+  const battle: SeaBattle = seaBattle({
+    ours,
+    theirs,
+    kind,
+    weather,
+    rand,
+    ourGuns: (navyFactor(state) > 1 ? NAVAL.doctrine : 1) / (NAVAL.guns[state.difficulty] ?? 1),
+    coast,
+    help: ally ? Math.round(kingdomFleet(state, ally) / 2) : Math.round(theirs * 0.4),
+    helpName: ally ? `Ships of their ally, ${kingdomName(state, ally)},` : "Ships they held back in harbour",
+    fortThem: coast === "theirs" ? 1 + Math.floor(state.era / 2) : 0,
+    fortUs: coast === "ours" && ((counts.castle ?? 0) > 0 || (counts.walls ?? 0) > 0) ? 1 + Math.floor(state.era / 2) : 0,
+    enemy: capital(kingdomName(state, id)),
+    ship: warshipName(state).toLowerCase(),
+  });
+  if (!ours && !theirs) return { ours, theirs, sunk: 0, lost: 0, shell: 0, drowned: 0, edge: 0, transports: 0 };
+  return { ours, theirs: battle.theirs, sunk: battle.sunk, lost: battle.lost, shell: battle.shell, drowned: battle.drowned, edge: battle.edge, transports: battle.transports, battle };
 }
 
 // Their ships that went down: they take a while to rebuild.
 function sinkTheirs(state: GameState, id: KingdomId, sunk: number): GameState {
   if (!sunk || !state.kingdoms?.[id]) return state;
   const k = state.kingdoms[id];
-  const left = Math.max(0, (k.sunk ?? 0) - Math.floor((state.tick - (k.sunkAt ?? state.tick)) / NAVAL.rebuild));
+  const left = Math.max(0, (k.sunk ?? 0) - Math.floor((state.tick - (k.sunkAt ?? state.tick)) / (NAVAL.rebuild[state.difficulty] ?? 90)));
   return { ...state, kingdoms: { ...state.kingdoms, [id]: { ...k, sunk: left + sunk, sunkAt: state.tick } } };
 }
 // Field surgeons (General mode): a third fewer of ours die in our attacks.
@@ -4222,6 +4254,9 @@ export function nextYear(state: GameState): number {
   }
   // Build to Last: years go by steadily, right up to the deadline.
   if (state.mode === "last") return state.year + LAST.yearsPerTick;
+  // General mode: a general's career, a year every half minute or so, and
+  // the calendar never stops (there is no next era to wait for).
+  if (state.mode === "general") return state.year + GENERAL.yearsPerTick;
   const next = ERAS[state.era + 1];
   const perTick = ERAS[state.era].yearsPerTick;
   if (!next) return state.year + perTick;
@@ -7617,26 +7652,30 @@ function updateRaids(state: GameState): GameState {
     // In General mode their own fleet escorts them: the better fleet wins,
     // and only what gets past their warships can sink their transports.
     const fleet = warshipsOf(state);
-    const escort = from_ && state.mode === "general" ? seaFight(state, from_, rand) : null;
-    const escorted = !!escort?.theirs;
-    const reach = escorted ? Math.min(1, 2 * escort!.edge) * navyFactor(state) : 1;
-    const sunk = fleet ? Math.min(Math.floor(strength * WARSHIP.maxSink), Math.round(strength * WARSHIP.sink * fleet * reach)) : 0;
+    const escort = from_ && state.mode === "general" && (fleet || kingdomFleet(state, from_)) ? seaFight(state, from_, rand, "ours") : null;
+    const escorted = !!escort;
+    const sunk = escorted
+      ? Math.min(Math.floor(strength * WARSHIP.maxSink), Math.round(strength * escort!.transports))
+      : fleet
+        ? Math.min(Math.floor(strength * WARSHIP.maxSink), Math.round(strength * WARSHIP.sink * fleet))
+        : 0;
     const shipLost = escorted ? escort!.lost : fleet && strength > fleet * WARSHIP.outgunned && rand() < WARSHIP.lose ? 1 : 0;
     const ships = (n: number) => (n === 1 ? warshipName(state).toLowerCase() : `${n} ${warshipName(state).toLowerCase()}s`);
-    const seaNews = fleet
+    const kindName = escort?.battle ? FLEETS[escort.battle.kind].name : "warships";
+    const seaNews = escorted
       ? [
-          escorted
-            ? `Our ${ships(fleet)} met ${escort!.theirs} of their warships at sea: ${escort!.sunk ? `we sank ${escort!.sunk}, ` : ""}${sunk ? `${sunk} of their soldiers went down before they could land` : "their transports slipped past"}${shipLost ? `, but we lost ${shipLost === 1 ? "a ship" : `${shipLost} ships`}` : ""}.`
-            : `Our ${ships(fleet)} met them at sea: ${sunk ? `${sunk} of them went down before they could land` : "they slipped past"}${shipLost ? ", but we lost a ship" : ""}.`,
+          fleet
+            ? `Sea battle off our coast: our ${ships(fleet)} met their ${kindName} (${escort!.theirs} ships)${escort!.battle && escort!.battle.weather !== "calm" ? ` in ${SEA_WEATHER[escort!.battle.weather].name.toLowerCase()}` : ""}: ${escort!.sunk ? `we sank ${escort!.sunk}, ` : ""}${sunk ? `${sunk} of their soldiers went down before they could land` : "their transports slipped past"}${shipLost ? `, but we lost ${shipLost === 1 ? "a ship" : `${shipLost} ships`}` : ""}.`
+            : `Their ${kindName} (${escort!.theirs} ships) guard the landing, and we have none to meet them at sea.`,
         ]
-      : escorted
-        ? [`${escort!.theirs} of their warships guard the landing, and we have none to meet them at sea.`]
+      : fleet
+        ? [`Our ${ships(fleet)} met them at sea: ${sunk ? `${sunk} of them went down before they could land` : "they slipped past"}${shipLost ? ", but we lost a ship" : ""}.`]
         : [];
     return {
       ...(escort?.sunk ? sinkTheirs(state, from_!, escort.sunk) : state),
       warships: fleet - shipLost,
       raid: {
-        seaFight: fleet ? { sunk, lost: shipLost } : undefined,
+        seaFight: fleet || escort?.battle ? { sunk, lost: shipLost, battle: escort?.battle } : undefined,
         strength: strength - sunk,
         kind,
         fromTile: from.id,
@@ -8789,7 +8828,7 @@ function step(state: GameState, action: Action): GameState {
       const at = fought ? sinkTheirs({ ...state, warships: warshipsOf(state) - fought.lost }, action.kingdom, fought.sunk) : state;
       return {
         ...at,
-        assault: { kingdom: action.kingdom, mode: action.mode, tick: state.tick, sea: fought ? { ours: fought.ours, theirs: fought.theirs, sunk: fought.sunk, lost: fought.lost, shell: fought.shell, drowned: fought.drowned } : undefined },
+        assault: { kingdom: action.kingdom, mode: action.mode, tick: state.tick, sea: fought ? { ours: fought.ours, theirs: fought.theirs, sunk: fought.sunk, lost: fought.lost, shell: fought.shell, drowned: fought.drowned, battle: fought.battle } : undefined },
         log: fought ? [seaFightNews(state, action.kingdom, fought), ...state.log].slice(0, 30) : state.log,
       };
     }

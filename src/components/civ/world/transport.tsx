@@ -204,7 +204,8 @@ export function Fleet({ state, home, speed }: { state: GameState; home: Tile; sp
     return r + 2.2;
   }, [state.tiles, home]);
   const raid = state.raid;
-  const fight = raid?.seaFight && !raid.roman ? raid : null;
+  // (Only when our warships were there to meet them.)
+  const fight = raid?.seaFight && !raid.roman && (raid.seaFight.battle ? raid.seaFight.battle.ours > 0 : true) ? raid : null;
   // Out at sea, beyond where they land.
   const at = useMemo(() => {
     if (!fight) return null;
