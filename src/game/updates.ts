@@ -7,6 +7,16 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-15",
+    items: [
+      "Real sea battles in General mode, and you watch them before each landing: the fleets fight round by round, and you can skip to the end. Enemy fleets are much bigger now and grow to match yours, and on hard you need naval doctrine and a big fleet to win at sea.",
+      "Every kingdom sails its own kind of fleet: fast raiders that love boarding, heavy warships that ram, warships with fire ships, or a mixed fleet. Their admiral picks a new tactic each round (line of battle, ramming, boarding, closing in from both sides, a feigned retreat that springs a trap, fire ships, falling back under their coastal fort) and rarely the same one twice.",
+      "Weather at sea: dead calm (no ramming or fire ships), a strong wind for one side, fog banks (blind firing and boarding) and storms (ships founder). Partway through, anything can happen: their ally's ships or ships held back in harbour sail in, a coastal fort joins whoever holds the shore side, a squall capsizes ships, or the chasing side runs onto a reef. Their warships also escort their invasions, and a sea battle is fought off our coast.",
+      "Lose at sea and you lose ships and some of your landing force drowns; your captains break off rather than lose every ship. Win and their fleet takes a while to rebuild, and your guns shell their defenders.",
+      "General mode's calendar runs at a general's pace (about a year every 30 seconds) and no longer stalls near 1750.",
+    ],
+  },
+  {
     date: "2026-12-13",
     items: [
       "The King no longer throws you in the cells for one sharp word, on any difficulty. A question like \"why tho?\" or \"how come?\" is never an insult or insolence: at most he finds it a little rude. When he orders the cells over a single line, the guards stay put; only real insolence after a run of it in a row, or when he is already furious with you, gets you thrown in. Swearing is still instant execution.",

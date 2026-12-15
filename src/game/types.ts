@@ -69,7 +69,7 @@ export interface Raid {
   strength: number;
   // Our warships met them at sea: how many raiders went down, and whether we
   // lost a warship.
-  seaFight?: { sunk: number; lost: number };
+  seaFight?: { sunk: number; lost: number; battle?: import("./sea").SeaBattle };
   // What kind of raiders (older saves: a war party), and how the player answered.
   kind?: RaidKind;
   response?: RaidResponse;
@@ -718,4 +718,4 @@ export interface GameState {
 // A fight at sea before a landing: our warships against theirs (`ours` and
 // `theirs` ships), theirs `sunk`, ours `lost`, how much our ships weakened
 // their defenders (`shell`, 0-1) and what share of our landing force drowned.
-export type SeaFight = { ours: number; theirs: number; sunk: number; lost: number; shell: number; drowned: number };
+export type SeaFight = { ours: number; theirs: number; sunk: number; lost: number; shell: number; drowned: number; battle?: import("./sea").SeaBattle };

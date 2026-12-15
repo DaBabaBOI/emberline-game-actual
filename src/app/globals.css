@@ -1135,3 +1135,18 @@ button {
 @media (prefers-reduced-motion: reduce) {
   .title-bars::before, .title-bars::after { animation: none; }
 }
+
+/* The sea battle before a landing (General mode). */
+@keyframes sea-wave { 0%, 100% { transform: translateX(0); } 50% { transform: translateX(10px); } }
+.sea-wave { animation: sea-wave 3s ease-in-out infinite; }
+@keyframes sea-flash { 0%, 100% { opacity: 0.35; } 50% { opacity: 1; } }
+.sea-flash { animation: sea-flash 0.6s ease-in-out infinite; }
+@keyframes sea-smoke { 0% { opacity: 0; transform: scale(0.4); } 20% { opacity: 0.9; } 100% { opacity: 0; transform: scale(1.8); } }
+.sea-smoke { transform-box: fill-box; transform-origin: center; animation: sea-smoke 1.2s ease-out infinite; }
+@keyframes sea-fog { 0%, 100% { opacity: 0.35; } 50% { opacity: 0.55; } }
+.sea-fog { animation: sea-fog 5s ease-in-out infinite; }
+@keyframes sea-rain { 0% { transform: translateY(-20px); } 100% { transform: translateY(20px); } }
+.sea-rain { animation: sea-rain 0.4s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .sea-wave, .sea-flash, .sea-smoke, .sea-fog, .sea-rain { animation: none; }
+}
