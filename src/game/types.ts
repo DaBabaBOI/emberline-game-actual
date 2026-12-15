@@ -414,6 +414,15 @@ export interface GameState {
     eventAt?: number;
     lastEvent?: string;
     halt?: { until: number; why: string };
+    // Our own conspiracy against the King: support behind us, suspicion
+    // against us, who we have won over (and who refused, until when), when
+    // we last swayed the troops, whether he has noticed, and the coup
+    // itself once struck (its rounds, for the scene). Crowned: we rule.
+    conspiracy?: { support: number; suspicion: number; allies: string[]; refused?: Record<string, number>; swayedAt?: number; noticed?: boolean };
+    coup?: { won: boolean; rounds: { text: string; ours: number; theirs: number }[]; seen?: boolean };
+    crowned?: boolean;
+    // What we were executed for (the debrief says so).
+    crime?: "plot" | "coup" | "conspiracy";
   };
   // Independence: the old Crown's armies beaten, whether it has recognised
   // us, and when the city declared independence.

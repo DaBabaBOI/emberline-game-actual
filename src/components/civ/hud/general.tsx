@@ -5,7 +5,7 @@
 // King. Independence: the three goals of a free people.
 
 import { useState } from "react";
-import { FREE, GENERAL, MERCS, formatYear } from "@/game/content";
+import { COUP, FREE, GENERAL, MERCS, formatYear } from "@/game/content";
 import {
   armsError,
   siegeCost,
@@ -67,6 +67,14 @@ import {
   relieveOdds,
   treatyError,
   unrestRate,
+  allyCost,
+  conspiracyOf,
+  conspireError,
+  coupError,
+  coupOdds,
+  royalGuard,
+  swayCost,
+  swayError,
 } from "@/game/engine";
 import type { KingdomId, Resources } from "@/game/types";
 import type { IconId } from "@/game/sprites";
@@ -175,6 +183,20 @@ export function GeneralCard() {
   const nextPay = Math.max(0, g.paidAt + GENERAL.payday - state.tick);
   const due = orderDueIn(state);
   const title = titleName(state);
+  // We took the throne: no King to please now.
+  if (g.crowned)
+    return (
+      <div className="pixel-panel pointer-events-auto w-full p-2.5 text-xs" data-testid="general-card">
+        <span className="font-pixel flex items-center gap-1.5 text-sm font-semibold">
+          <PixelIcon name="crown" size={18} />
+          You rule
+        </span>
+        <p className="mt-1 text-[11px] text-stone-700">King {g.king} has fled. The kingdom, its war chest and its wars are yours now.</p>
+        <button type="button" onClick={() => setPanel("war")} className="pixel-btn font-pixel mt-2 w-full bg-red-800 px-2 py-1 text-sm text-white hover:bg-red-700" data-testid="open-war-council">
+          War council
+        </button>
+      </div>
+    );
   return (
     <div className="pixel-panel pointer-events-auto w-full p-2.5 text-xs" data-testid="general-card">
       <div className="mb-1 flex items-center justify-between gap-2">
@@ -581,6 +603,7 @@ export function WarCouncilPanel() {
         <p className="mt-2 text-[10px] text-stone-500">
           A raid weakens their army and brings back loot; a conquest takes their island, but many fall at their walls. At war, their armies land on our shore too.
         </p>
+        {!g.crowned && <ConspiracySection state={state} dispatch={dispatch} close={() => setPanel(null)} />}
       </div>
     </div>
   );
@@ -628,6 +651,86 @@ function HeldLand({ state, dispatch, id }: { state: Game["state"]; dispatch: Gam
           <span>Break the siege ({siege.force} besiegers)</span>
           <span className="text-[11px]">{relieve ?? `all ${state.soldiers} · ${looks(Math.round(relieveOdds(state, id) * 100))}`}</span>
         </button>
+      )}
+    </div>
+  );
+}
+
+// Our own coup: win over the powerful in secret, sway the troops, and strike
+// when enough stand behind us. Every whisper raises suspicion.
+function ConspiracySection({ state, dispatch, close }: { state: Game["state"]; dispatch: Game["dispatch"]; close: () => void }) {
+  const [open, setOpen] = useState(false);
+  const c = conspiracyOf(state);
+  const coins = coinName(state);
+  const strike = coupError(state);
+  const sway = swayError(state);
+  const bar = (value: number, tone: string, label: string, testId: string, title: string) => (
+    <div className="flex items-center gap-1.5 text-[11px]" title={title} data-testid={testId}>
+      <span className="w-16 shrink-0">{label}</span>
+      <div className="h-2 flex-1 border border-[#140e0a] bg-white">
+        <div className={cn("h-full", tone)} style={{ width: `${Math.round(value)}%` }} />
+      </div>
+      <span className="font-num w-9 text-right">{Math.round(value)}%</span>
+    </div>
+  );
+  return (
+    <div className="mt-3 border-2 border-dashed border-purple-900 bg-purple-50/70 p-2" data-testid="conspiracy">
+      <button type="button" onClick={() => setOpen(!open)} className="font-pixel flex w-full items-center justify-between font-semibold" data-testid="conspiracy-toggle">
+        <span className="flex items-center gap-1.5">
+          <PixelIcon name="crown" size={16} />
+          Seize the throne yourself
+        </span>
+        <span className="text-[11px] underline">{open ? "Hide" : "Show"}</span>
+      </button>
+      {open && (
+        <div className="mt-2 flex flex-col gap-1.5">
+          <p className="text-[11px] text-stone-700">
+            Win over the powerful in secret and sway the troops. At {COUP.ready}% support you can strike. Every whisper raises suspicion: if the King&apos;s spies find you out, it is the cells, or the headsman if he is sure.
+          </p>
+          {bar(c.support, "bg-purple-700", "Support", "coup-support", `Strike at ${COUP.ready}%`)}
+          {bar(c.suspicion, c.suspicion >= COUP.sure ? "bg-red-700" : c.suspicion >= COUP.warn ? "bg-amber-600" : "bg-stone-500", "Suspicion", "coup-suspicion", "Fades with time, faster when the King is pleased with you")}
+          <div className="grid gap-1 sm:grid-cols-2">
+            {COUP.allies.map((a) => {
+              const err = conspireError(state, a.id);
+              const won = c.allies.includes(a.id);
+              return (
+                <button
+                  key={a.id}
+                  type="button"
+                  disabled={!!err}
+                  onClick={() => dispatch({ type: "conspire", id: a.id })}
+                  className={cn("pixel-btn flex flex-col px-2 py-1 text-left text-[11px] disabled:opacity-60", won ? "bg-emerald-100" : "bg-white")}
+                  data-testid={`conspire-${a.id}`}
+                >
+                  <span className="flex justify-between gap-2 font-semibold">
+                    <span>{a.name}</span>
+                    <span className="font-num shrink-0">{won ? "with us" : `${allyCost(state, a.id)} ${coins}`}</span>
+                  </span>
+                  <span className="text-[10px] text-stone-600">{a.detail}. +{a.support}% support.</span>
+                  {err && !won && <span className="text-[10px] text-red-800">{err}</span>}
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" disabled={!!sway} onClick={() => dispatch({ type: "swayTroops" })} className="pixel-btn flex justify-between bg-purple-800 px-2 py-1 text-left text-[11px] text-white disabled:opacity-45" data-testid="coup-sway">
+            <span>Sway the troops (+{COUP.sway.support}% support)</span>
+            <span>{sway ?? `${swayCost(state)} ${coins}`}</span>
+          </button>
+          <button
+            type="button"
+            disabled={!!strike}
+            onClick={() => {
+              dispatch({ type: "strikeCoup" });
+              close();
+            }}
+            className="pixel-btn font-pixel flex justify-between bg-[#3b0d0d] px-2 py-1.5 text-left text-white disabled:opacity-45"
+            data-testid="coup-strike"
+          >
+            <span>Strike: march on the palace</span>
+            <span className="text-[11px]">{strike ?? `${state.soldiers} vs a guard of ${royalGuard(state)} · ${looks(Math.round(coupOdds(state) * 100))}`}</span>
+          </button>
+          <p className="text-[10px] text-stone-500">If the coup fails, you are executed. If it wins, the throne is yours.</p>
+        </div>
       )}
     </div>
   );

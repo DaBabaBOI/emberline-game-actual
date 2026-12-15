@@ -49,6 +49,7 @@ import {
   LAST,
   GENERAL,
   LATE,
+  COUP,
   PACTS,
   NAVAL,
   FREE,
@@ -295,6 +296,10 @@ export type Action =
   | { type: "calmLand"; kingdom: KingdomId }
   | { type: "relieveSiege"; kingdom: KingdomId }
   | { type: "plotChoice"; choice: "warn" | "join" | "stay" | "answer" | "ignore" }
+  | { type: "conspire"; id: string }
+  | { type: "swayTroops" }
+  | { type: "strikeCoup" }
+  | { type: "coupSeen" }
   | { type: "askKing" }
   | { type: "buySiege" }
   | { type: "drillArmy" }
@@ -918,8 +923,10 @@ export function declareWarError(state: GameState, kingdom: KingdomId): string | 
 function updateGeneral(state: GameState): GameState {
   const g = state.general;
   if (state.mode !== "general" || !g || state.phase !== "playing" || state.finished || state.debrief) return state;
-  let next = state;
-  let gen = g;
+  const plotted = updateConspiracy(state);
+  if (plotted.phase !== "playing" || !plotted.general) return plotted;
+  let next = plotted;
+  let gen = plotted.general;
   const log: string[] = [];
   // At war, they stay hostile until one of us wins.
   if (gen.war.length && next.kingdoms) {
@@ -1486,8 +1493,172 @@ function lateAction(state: GameState, action: { type: "garrison"; kingdom: Kingd
       if (action.choice === "ignore") return withMeters(say({ ...state, general: { ...g, accused: { ...g.accused!, until: state.tick } } }, "You let the charges stand."));
       const r = settlePlot(state, g, action.choice, mulberry32(state.seed + state.tick * 83));
       const next = { ...state, general: r.gen, resources: r.coins ? gain(state.resources, { currency: r.coins }) : state.resources };
-      return withMeters(r.dead ? executed(next, r.line) : say(next, r.line));
+      return withMeters(r.dead ? executed({ ...next, general: { ...next.general!, crime: "plot" } }, r.line) : say(next, r.line));
     }
+  }
+}
+
+// ---- Our own coup against the King (General mode) ----
+
+type Conspiracy = NonNullable<General["conspiracy"]>;
+const noPlot: Conspiracy = { support: 0, suspicion: 0, allies: [] };
+export const conspiracyOf = (state: GameState): Conspiracy => state.general?.conspiracy ?? noPlot;
+export const coupAlly = (id: string) => COUP.allies.find((a) => a.id === id);
+const coupPrice = (state: GameState, base: number) => Math.round(base * (1 + COUP.perEra * Math.max(0, state.era - 3)));
+export const allyCost = (state: GameState, id: string) => coupPrice(state, coupAlly(id)?.cost ?? 0);
+export const swayCost = (state: GameState) => coupPrice(state, COUP.sway.cost);
+function plotting(state: GameState): string | null {
+  const g = state.general;
+  if (state.mode !== "general" || !g || state.phase !== "playing" || state.finished || g.crowned) return "Not now";
+  if (state.raid || state.legion || state.assault) return "Not during a battle";
+  return null;
+}
+export function conspireError(state: GameState, id: string): string | null {
+  const a = coupAlly(id);
+  const c = conspiracyOf(state);
+  if (!a) return "Not now";
+  const no = plotting(state);
+  if (no) return no;
+  if (c.allies.includes(id)) return "With us already";
+  if ((c.refused?.[id] ?? -Infinity) > state.tick) return "Won't hear us yet";
+  if (a.drill && (state.general!.drill ?? 0) < a.drill) return `Drill the army to ${a.drill} first`;
+  if (state.resources.currency < allyCost(state, id)) return "Not enough coin";
+  return null;
+}
+export function swayError(state: GameState): string | null {
+  const no = plotting(state);
+  if (no) return no;
+  if (state.soldiers < 10) return "Too few soldiers";
+  if (state.tick < (conspiracyOf(state).swayedAt ?? -Infinity) + COUP.sway.wait) return "The talk needs time to spread";
+  if (state.resources.currency < swayCost(state)) return "Not enough coin";
+  return null;
+}
+// The royal guard, and how we'd fare against it now.
+export function royalGuard(state: GameState) {
+  const c = conspiracyOf(state);
+  return Math.round((COUP.guard + COUP.guardPerEra * state.era) * (COUP.guardDiff[state.difficulty] ?? 1) * (c.allies.includes("captain") ? 0.5 : 1));
+}
+function coupStrength(state: GameState) {
+  const c = conspiracyOf(state);
+  const drill = state.general?.drill ?? 0;
+  return state.soldiers * (1 + drill / 200) * (0.5 + c.support / 100) * (c.allies.includes("duke") ? 1.2 : 1) * armsFactor(state);
+}
+export function coupOdds(state: GameState) {
+  const c = conspiracyOf(state);
+  const ratio = coupStrength(state) / Math.max(1, royalGuard(state));
+  return Math.max(0.05, Math.min(0.95, 0.5 + (ratio - 1) * 0.5 + (c.allies.includes("archbishop") ? 0.05 : 0) + (c.allies.includes("treasurer") ? 0.05 : 0)));
+}
+export function coupError(state: GameState): string | null {
+  const no = plotting(state);
+  if (no) return no;
+  if (conspiracyOf(state).support < COUP.ready) return `Need ${COUP.ready}% support (${Math.round(conspiracyOf(state).support)}% now)`;
+  if (state.soldiers < 10) return "Too few soldiers";
+  return null;
+}
+
+// Each tick: suspicion fades (faster when he is pleased with us), he notices
+// when it runs high, and his spies may find us out.
+function updateConspiracy(state: GameState): GameState {
+  const g = state.general;
+  const c = g?.conspiracy;
+  if (!g || !c || g.crowned || (c.suspicion <= 0 && c.support <= 0)) return state;
+  const suspicion = Math.max(0, c.suspicion - COUP.fade - (COUP.fadeFavour * g.favour) / 100);
+  let next: GameState = { ...state, general: { ...g, conspiracy: { ...c, suspicion } } };
+  if (suspicion >= COUP.warn && !c.noticed) {
+    const gen = rebuke(next, { ...next.general!, conspiracy: { ...c, suspicion, noticed: true } }, -3, "There are whispers that the General is disloyal", "I hear whispers about you, General. I hope for your sake they are only whispers.");
+    next = { ...next, general: gen, log: [`King ${g.king} watches you closely. Someone has been talking.`, ...next.log].slice(0, 30) };
+  } else if (suspicion < COUP.warn - 15 && c.noticed) next = { ...next, general: { ...next.general!, conspiracy: { ...next.general!.conspiracy!, noticed: false } } };
+  const over = Math.max(0, suspicion - COUP.safe) / 100;
+  const chance = over * over * COUP.find * (studied(state, "spies") ? 0.5 : 1);
+  if (chance > 0 && mulberry32(state.seed + state.tick * 89)() < chance) {
+    if (suspicion >= COUP.sure) {
+      const dead = { ...next, general: { ...next.general!, crime: "conspiracy" as const } };
+      return executed(dead, `King ${g.king}'s spies bring him your letters to the conspirators. There is no trial. You are executed for treason.`);
+    }
+    const caught = { ...next, general: { ...next.general!, conspiracy: { ...noPlot, refused: c.refused } } };
+    return jailed(caught, `King ${g.king}'s spies found letters that point to you. He cannot prove it, but your friends at court are arrested and you are thrown in the cells.`);
+  }
+  return next;
+}
+
+// The coup: a fight from the palace gates to the throne room, in three rounds.
+function strikeCoup(state: GameState): GameState {
+  const g = state.general!;
+  const c = conspiracyOf(state);
+  const rand = mulberry32(state.seed + state.tick * 97);
+  const won = rand() < coupOdds(state);
+  const guard = royalGuard(state);
+  const start = state.soldiers;
+  const has = (id: string) => c.allies.includes(id);
+  const fell = Math.min(start - 1, Math.max(1, Math.round(start * (won ? 0.12 + rand() * 0.08 : 0.3 + rand() * 0.15))));
+  const steps = [0.35, 0.7, 1];
+  const texts = won
+    ? [
+        has("captain") ? "At the gates: the Captain's men open them and stand aside. Only half the guard fights." : "At the gates: we storm them before the guard can bar them.",
+        has("duke") ? "In the halls: the Duke's knights ride in behind us, and the guard falls back." : "In the halls: we fight through room after room. The guard falls back.",
+        `The throne room: King ${g.king} has fled. ${has("archbishop") ? "The Archbishop sets the crown on your head." : "You take the crown from the empty throne."}`,
+      ]
+    : [
+        has("captain") ? "At the gates: the Captain's men stand aside, but the rest of the guard is waiting." : "At the gates: the guard was warned. They hold the walls.",
+        "In the halls: we fight on, but our men fall in every doorway.",
+        `The throne room: King ${g.king}'s guards close around us. It is over.`,
+      ];
+  const rounds = steps.map((f, i) => ({
+    text: texts[i],
+    ours: Math.max(1, start - Math.round(fell * f)),
+    theirs: won ? Math.max(0, Math.round(guard * (1 - f))) : Math.max(1, Math.round(guard * (1 - f * 0.35))),
+  }));
+  const after = loseSoldiers(
+    bumpStats(state, (st) => {
+      st.deaths.battle += fell;
+    }),
+    fell,
+  );
+  if (!won) {
+    const lost = { ...after, general: { ...after.general!, coup: { won, rounds }, crime: "coup" as const } };
+    return executed(lost, `Your coup failed. King ${g.king}'s guards take you in the throne room, and you are executed for treason.`);
+  }
+  const done: GameState = {
+    ...after,
+    finished: true,
+    general: { ...after.general!, coup: { won, rounds }, crowned: true, favour: 100, conspiracy: undefined, plot: undefined, accused: undefined },
+    log: [`The coup has won! King ${g.king} has fled, and you sit on the throne. The kingdom and its war are yours to rule.`, ...after.log].slice(0, 30),
+  };
+  return { ...done, debrief: makeDebrief(done, "final") };
+}
+
+function coupAction(state: GameState, action: { type: "conspire"; id: string } | { type: "swayTroops" } | { type: "strikeCoup" } | { type: "coupSeen" }): GameState {
+  const g = state.general;
+  if (!g) return state;
+  const c = conspiracyOf(state);
+  const say = (s: GameState, line: string) => ({ ...s, log: [line, ...s.log].slice(0, 30) });
+  switch (action.type) {
+    case "conspire": {
+      if (conspireError(state, action.id)) return state;
+      const a = coupAlly(action.id)!;
+      const paid = { ...state, resources: spend(state.resources, { currency: allyCost(state, action.id) }) };
+      const yes = mulberry32(state.seed + state.tick * 91 + a.cost)() < Math.min(0.95, a.chance + (studied(state, "spies") ? 0.1 : 0));
+      if (yes)
+        return say(
+          { ...paid, general: { ...g, conspiracy: { ...c, allies: [...c.allies, a.id], support: Math.min(100, c.support + a.support), suspicion: Math.min(100, c.suspicion + a.suspicion) } } },
+          `In secret, ${a.name.charAt(0).toLowerCase()}${a.name.slice(1)} ${a.id === "officers" ? "swear" : "swears"} to stand with you when you strike.`,
+        );
+      return say(
+        { ...paid, general: { ...g, conspiracy: { ...c, suspicion: Math.min(100, c.suspicion + a.suspicion * COUP.refused), refused: { ...(c.refused ?? {}), [a.id]: state.tick + COUP.refuseWait } } } },
+        `${a.name} ${a.id === "officers" ? "take" : "takes"} your gold but will not join you. Will they keep quiet?`,
+      );
+    }
+    case "swayTroops": {
+      if (swayError(state)) return state;
+      return say(
+        { ...state, resources: spend(state.resources, { currency: swayCost(state) }), general: { ...g, conspiracy: { ...c, support: Math.min(100, c.support + COUP.sway.support), suspicion: Math.min(100, c.suspicion + COUP.sway.suspicion), swayedAt: state.tick } } },
+        "A little extra in the soldiers' pay, and talk around the fires of a better ruler. The army leans your way.",
+      );
+    }
+    case "strikeCoup":
+      return coupError(state) ? state : withMeters(strikeCoup(state));
+    case "coupSeen":
+      return g.coup ? { ...state, general: { ...g, coup: { ...g.coup, seen: true } } } : state;
   }
 }
 
@@ -9305,6 +9476,12 @@ function step(state: GameState, action: Action): GameState {
     case "relieveSiege":
     case "plotChoice":
       return withMeters(lateAction(state, action));
+
+    case "conspire":
+    case "swayTroops":
+    case "strikeCoup":
+    case "coupSeen":
+      return coupAction(state, action);
 
     case "askKing": {
       const g = state.general;

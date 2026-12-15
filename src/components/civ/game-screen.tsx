@@ -48,6 +48,7 @@ import {
   Warnings,
 } from "./hud/overlays";
 import { ContactModal, RuinsModal } from "./hud/contact";
+import { CoupScene } from "./hud/coup-scene";
 import { WorldLoader } from "./fire-loader";
 
 const WorldCanvas = dynamic(
@@ -164,6 +165,7 @@ function Hud({ onRestart, match }: { onRestart: () => void; match: Match | null 
       </div>
       <FinalEnding />
       <CommandBattle />
+      <CoupScene />
       <NameEggCard />
       <AgeCard />
       <LeaderHud />

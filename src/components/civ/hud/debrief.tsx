@@ -70,7 +70,9 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
         ? state.mode === "last"
           ? "A civilisation that lasts"
           : state.mode === "general"
-            ? "The war is won"
+            ? state.general?.crowned
+              ? "You seized the throne"
+              : "The war is won"
             : state.mode === "free"
               ? "A free nation"
               : "Your story is complete"
@@ -94,12 +96,20 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
   const sub =
     d.kind === "era"
       ? `${ERA_ENDS[d.era] ?? `${who} are ready for what comes next.`} Here is how you got here.`.replace("{who}", who)
+      : d.kind === "final" && state.mode === "general" && state.general?.crowned
+        ? `Your coup won in ${formatYear(d.year)}. King ${state.general.king} fled, and you took his throne after ${state.general.won} battles won for him. The kingdom and its wars are yours now.`
       : d.kind === "final" && state.mode === "general"
         ? `${who} won King ${state.general?.king ?? ""}'s war in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won, ${state.general?.lost ?? 0} lost, and both kingdoms taken. You are his Lord Marshal now.`
       : d.kind === "final" && state.mode === "free"
         ? `${who} beat the Crown's armies, made a friend abroad and grew into a free, happy people of ${Math.floor(state.population)} by ${formatYear(d.year)}.`
       : state.lostTo === "dungeon"
         ? `King ${state.general?.king ?? ""} lost all patience with you in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won and ${state.general?.lost ?? 0} lost. He threw you in the dungeon, and a new general has taken your place.`
+      : state.lostTo === "treason" && state.general?.crime === "coup"
+        ? `Your coup against King ${state.general.king} failed in ${formatYear(d.year)}. His guards took you in the throne room, and you were executed for treason.`
+      : state.lostTo === "treason" && state.general?.crime === "conspiracy"
+        ? `King ${state.general.king}'s spies found you out in ${formatYear(d.year)} while you plotted to seize his throne. You were executed for treason.`
+      : state.lostTo === "treason" && state.general?.crime === "plot"
+        ? `You joined a plot against King ${state.general.king}, and it was betrayed. In ${formatYear(d.year)} you were executed for treason.`
       : state.lostTo === "treason"
         ? `You spoke against King ${state.general?.king ?? ""} when he was already sick of you. In ${formatYear(d.year)} he had you executed for treason, and a new general has taken your place.`
       : state.lostTo === "dismissed"
