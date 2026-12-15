@@ -4808,3 +4808,38 @@ export const LATE = {
   ],
   rewards: { hold: 200, raids: 200, sea: 240, rescue: 220, treaty: 180, rebels: 260, relieve: 260 } as Record<string, number>,
 };
+
+// ---- General mode: our own coup against the King ----
+// Win over the powerful (with coin), and sway the troops, until enough stand
+// behind us; every whisper raises suspicion, and the King's spies may find
+// us out (the cells, or the headsman when he is sure). Then strike: a fight
+// through the palace to the throne room.
+export const COUP = {
+  allies: [
+    { id: "officers", name: "Your officers", detail: "The men who lead your army, if it is well drilled", support: 15, suspicion: 6, cost: 100, chance: 0.9, drill: 40 },
+    { id: "treasurer", name: "The Royal Treasurer", detail: "Opens the King's vaults to pay our men", support: 12, suspicion: 9, cost: 140, chance: 0.8, drill: 0 },
+    { id: "duke", name: "The Duke of the Marches", detail: "Brings his own knights to the palace", support: 20, suspicion: 12, cost: 200, chance: 0.7, drill: 0 },
+    { id: "archbishop", name: "The Archbishop", detail: "Will crown you, and the people will accept it", support: 15, suspicion: 10, cost: 180, chance: 0.7, drill: 0 },
+    { id: "captain", name: "The Captain of the Royal Guard", detail: "Half the guard will stand aside", support: 18, suspicion: 18, cost: 260, chance: 0.55, drill: 0 },
+  ],
+  // A refusal: more suspicion, and they won't hear us again for a while.
+  refused: 1.6,
+  refuseWait: 200,
+  // Swaying the troops: a bonus in their pay and talk around the fires.
+  sway: { support: 6, suspicion: 5, cost: 80, wait: 40 },
+  // Suspicion fades by itself, faster when the King is pleased with us.
+  fade: 0.04,
+  fadeFavour: 0.04,
+  // Each tick, the chance his spies find us out, from suspicion over `safe`.
+  safe: 20,
+  find: 0.02,
+  sure: 70,
+  warn: 50,
+  // Ready to strike at this much support. The royal guard: its size, by era.
+  ready: 50,
+  guard: 30,
+  guardPerEra: 10,
+  guardDiff: { first: 0.7, easy: 0.85, normal: 1, hard: 1.35 } as Record<string, number>,
+  // Costs per era (coins).
+  perEra: 0.25,
+};

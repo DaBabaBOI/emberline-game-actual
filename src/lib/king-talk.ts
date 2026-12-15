@@ -72,6 +72,7 @@ export function warNow(state: GameState): string {
         : `${name}: ${g?.war.includes(id) ? "at war with us" : k.treaty ? "at peace (treaty)" : "not at war"}, army of about ${kingdomArmy(state, id)}${free.length ? `; ${free.join(", ")}` : ""}.`,
     );
   }
+  if (g?.conspiracy?.noticed) lines.push("The King has heard whispers that the General is disloyal and may be plotting against him; he has no proof.");
   if (g?.accused) lines.push(`${dukeOf(g.accused.duke).duke} has told the King that the General plots against him; the General has not answered yet.`);
   if (state.raid) lines.push(`An enemy army of ${state.raid.strength} is landing on our shore right now!`);
   if (state.assault) lines.push("Our army is at sea, attacking an enemy island right now.");
