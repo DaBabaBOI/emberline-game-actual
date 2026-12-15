@@ -393,6 +393,27 @@ export interface GameState {
     // Something he didn't like just happened: shown on screen in his words
     // (n counts up, so each one shows once).
     rebuke?: { n: number; why: string; line: string; change: number };
+    // The late game (once his set orders are done): when it began, the
+    // King's current mission (and the kind before it), enemy ships sunk in
+    // all, the rival empire and when it next moves, a plot at court or an
+    // accusation (and when the next comes), when a coup abroad and an event
+    // next come, and what holds the army back for now.
+    lateAt?: number;
+    mission?: { kind: "realm" | "hold" | "raids" | "sea" | "rescue" | "treaty" | "rebels" | "relieve"; kingdom?: KingdomId; base: number; need: number; done?: boolean; retake?: boolean };
+    lastMission?: string;
+    sunk?: number;
+    rival?: KingdomId;
+    rivalAt?: number;
+    rivalTurn?: number;
+    plot?: { duke: number; until: number };
+    accused?: { duke: number; until: number };
+    plotAt?: number;
+    plotTurn?: number;
+    dukesUsed?: number[];
+    coupAt?: number;
+    eventAt?: number;
+    lastEvent?: string;
+    halt?: { until: number; why: string };
   };
   // Independence: the old Crown's armies beaten, whether it has recognised
   // us, and when the city declared independence.
@@ -443,7 +464,7 @@ export interface GameState {
   // A new weapon age just came in (its title card), and the realms it found.
   ageNews?: { age: number; found: KingdomId[]; tick: number } | null;
   // `pact` (General mode): the kingdom it has sworn an alliance with against us.
-  kingdoms?: Record<KingdomId, { mood: number; treaty: boolean; giftTick?: number; conquered?: boolean; met?: number; hurt?: number; port?: boolean; pact?: KingdomId; sunk?: number; sunkAt?: number }>;
+  kingdoms?: Record<KingdomId, { mood: number; treaty: boolean; giftTick?: number; conquered?: boolean; met?: number; hurt?: number; port?: boolean; pact?: KingdomId; sunk?: number; sunkAt?: number; unrest?: number; warned?: boolean; garrison?: number; rebel?: boolean; siege?: { by: KingdomId; until: number; force: number }; vassalOf?: KingdomId; might?: number }>;
   // Warships in our fleet (see WARSHIP).
   warships?: number;
   // Our army sailing against a people (a raid or a conquest), fought out on

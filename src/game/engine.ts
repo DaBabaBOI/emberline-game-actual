@@ -48,6 +48,7 @@ import {
   CARBON,
   LAST,
   GENERAL,
+  LATE,
   PACTS,
   NAVAL,
   FREE,
@@ -290,6 +291,10 @@ export type Action =
   // Prisoners of war: ransom them, put them to work, or set them free.
   | { type: "pows"; choice: "ransom" | "work" | "free" }
   | { type: "declareWar"; kingdom: KingdomId }
+  | { type: "garrison"; kingdom: KingdomId; change: 1 | -1 }
+  | { type: "calmLand"; kingdom: KingdomId }
+  | { type: "relieveSiege"; kingdom: KingdomId }
+  | { type: "plotChoice"; choice: "warn" | "join" | "stay" | "answer" | "ignore" }
   | { type: "askKing" }
   | { type: "buySiege" }
   | { type: "drillArmy" }
@@ -633,7 +638,7 @@ function applyFreeStart(state: GameState): GameState {
 
 // ---- General mode: the king's war ----
 
-export type GeneralOrder = { id: (typeof GENERAL.orders)[number]["id"] | "realm" | "explore"; title: string; text: string; reward: number; kingdom?: KingdomId };
+export type GeneralOrder = { id: (typeof GENERAL.orders)[number]["id"] | NonNullable<NonNullable<GameState["general"]>["mission"]>["kind"] | "explore"; title: string; text: string; reward: number; kingdom?: KingdomId };
 // The King's order now: the set ones first, then without end, the nearest far
 // realm still free (or, with none left, to wait for weapons that reach more).
 export function generalOrder(state: GameState): GeneralOrder | null {
@@ -641,6 +646,7 @@ export function generalOrder(state: GameState): GeneralOrder | null {
   if (!g) return null;
   const set = GENERAL.orders[g.order];
   if (set) return set;
+  if (g.mission) return missionOrder(state, g.mission);
   const free = (Object.keys(state.kingdoms ?? {}) as KingdomId[])
     .filter((id) => !state.kingdoms![id].conquered)
     .sort((a, b) => kingdomInfo(state, a).ring - kingdomInfo(state, b).ring || a.localeCompare(b, undefined, { numeric: true }));
@@ -675,6 +681,8 @@ function orderDone(state: GameState): boolean {
       return !!(o.kingdom && state.kingdoms?.[o.kingdom]?.conquered);
     case "explore":
       return Object.values(state.kingdoms ?? {}).some((k) => !k.conquered);
+    default:
+      return !!g.mission && missionDone(state, g.mission);
   }
 }
 
@@ -703,6 +711,11 @@ function advanceOrders(state: GameState): GameState {
       extended: false,
       orderBonus: undefined,
     };
+    // The late game: his next mission (never the same kind twice running).
+    if (g2.order >= GENERAL.orders.length) {
+      const last = gen.mission?.kind ?? gen.lastMission;
+      Object.assign(g2, { mission: pickMission({ ...next, general: g2 }, last), lastMission: last });
+    }
     const after = { ...next, general: g2 };
     next = {
       ...after,
@@ -975,7 +988,7 @@ function updateGeneral(state: GameState): GameState {
   }
   next = { ...next, general: gen, log: log.length ? [...log.reverse(), ...next.log].slice(0, 30) : next.log };
   // His orders, one after another.
-  next = advanceOrders(next);
+  next = advanceOrders(updateLate(next));
   if (next.finished) return next;
   gen = next.general!;
   // Close to the end of his patience, he says so (once, until it recovers).
@@ -996,6 +1009,12 @@ function updateGeneral(state: GameState): GameState {
 // ---- Enemy alliances (General mode) ----
 
 // The kingdom sworn to stand with this one against us (still free), if any.
+// The empire this kingdom bows to (still free), if any.
+export function overlordOf(state: GameState, id: KingdomId): KingdomId | undefined {
+  const lord = state.kingdoms?.[id]?.vassalOf;
+  const k = lord ? state.kingdoms?.[lord] : undefined;
+  return lord && k && !k.conquered && !state.kingdoms![id]?.conquered ? lord : undefined;
+}
 export function pactOf(state: GameState, id: KingdomId): KingdomId | undefined {
   const other = state.kingdoms?.[id]?.pact;
   const k = other ? state.kingdoms?.[other] : undefined;
@@ -1013,6 +1032,8 @@ function swearPacts(state: GameState, g: General): { state: GameState; gen: Gene
   for (const id of ids) {
     const other = kingdoms[id].pact;
     if (other && (kingdoms[id].conquered || !kingdoms[other] || kingdoms[other].conquered || kingdoms[id].treaty)) kingdoms[id] = { ...kingdoms[id], pact: undefined };
+    const lord = kingdoms[id].vassalOf;
+    if (lord && (!kingdoms[lord] || kingdoms[lord].conquered)) kingdoms[id] = { ...kingdoms[id], vassalOf: undefined };
   }
   if (state.tick >= (gen.pactAt ?? PACTS.first)) {
     gen = { ...gen, pactAt: state.tick + Math.round(PACTS.every * kingMood(state).raidGap) };
@@ -1036,7 +1057,438 @@ function swearPacts(state: GameState, g: General): { state: GameState; gen: Gene
     kingdoms[other] = { ...kingdoms[other], treaty: false, port: false, mood: Math.min(kingdoms[other].mood, DIPLOMACY.hostile - 20) };
     log.push(`${capital(kingdomName(state, other))} keeps its oath to ${kingdomName(state, id)} and declares war on us!`);
   }
+  // An empire fights for the lands that bow to it.
+  for (const id of gen.war) {
+    const lord = kingdoms[id]?.vassalOf;
+    if (!lord || kingdoms[id].conquered || !kingdoms[lord] || kingdoms[lord].conquered || gen.war.includes(lord)) continue;
+    gen = { ...gen, war: [...gen.war, lord] };
+    kingdoms[lord] = { ...kingdoms[lord], treaty: false, port: false, mood: Math.min(kingdoms[lord].mood, DIPLOMACY.hostile - 20) };
+    log.push(`${capital(kingdomName(state, lord))} goes to war for ${kingdomName(state, id)}, which bows to it!`);
+  }
   return { state: { ...state, kingdoms }, gen, log };
+}
+
+// ---- The late game (General mode): once the King's set orders are done ----
+
+export type MissionKind = NonNullable<General["mission"]>["kind"];
+type Mission = NonNullable<General["mission"]>;
+export const lateGame = (state: GameState) => state.mode === "general" && !!state.general && state.general.order >= GENERAL.orders.length;
+const freeIds = (state: GameState) => (Object.keys(state.kingdoms ?? {}) as KingdomId[]).filter((id) => !state.kingdoms![id].conquered);
+const ourLands = (state: GameState) => (Object.keys(state.kingdoms ?? {}) as KingdomId[]).filter((id) => state.kingdoms![id].conquered);
+const byRing = (state: GameState) => (a: KingdomId, b: KingdomId) => kingdomInfo(state, a).ring - kingdomInfo(state, b).ring || a.localeCompare(b, undefined, { numeric: true });
+const nameOf = (state: GameState, id: KingdomId) => capital(kingdomName(state, id));
+export const dukeOf = (n: number) => LATE.dukes[n % LATE.dukes.length];
+
+// What the King asks for now: the nearest free kingdom to conquer, or one of
+// the other kinds of mission, never the same kind twice running.
+function pickMission(state: GameState, last?: string): Mission | undefined {
+  const g = state.general!;
+  const rand = mulberry32(state.seed + state.tick * 29 + g.order * 7);
+  const free = freeIds(state).sort(byRing(state));
+  const war = free.filter((id) => g.war.includes(id));
+  const calm = free.filter((id) => !g.war.includes(id) && !state.kingdoms![id].treaty && state.kingdoms![id].mood > DIPLOMACY.hostile && id !== g.rival);
+  const options: { m: Mission; w: number }[] = [];
+  const target = free.find((id) => !state.kingdoms![id].treaty) ?? free[0];
+  if (target) options.push({ m: { kind: "realm", kingdom: target, base: 0, need: 1 }, w: 3 });
+  if (war.length) options.push({ m: { kind: "hold", base: g.defended, need: 2 }, w: 2 });
+  if (war.length) options.push({ m: { kind: "raids", base: g.raidsWon, need: 2 }, w: 2 });
+  if (warshipsOf(state) >= 2 && war.length) options.push({ m: { kind: "sea", base: g.sunk ?? 0, need: 3 + Math.floor(state.era / 2) }, w: 2 });
+  if (war.length) options.push({ m: { kind: "rescue", kingdom: war[Math.floor(rand() * war.length)], base: 0, need: 1 }, w: 2 });
+  if (calm.length && state.researched.includes("diplomacy") && free.length >= 3) options.push({ m: { kind: "treaty", kingdom: calm[0], base: 0, need: 1 }, w: 1.5 });
+  const fresh = options.filter((o) => o.m.kind !== last);
+  const pool = fresh.length ? fresh : options;
+  if (!pool.length) return undefined;
+  let r = rand() * pool.reduce((s, o) => s + o.w, 0);
+  for (const o of pool) if ((r -= o.w) <= 0) return o.m;
+  return pool[pool.length - 1].m;
+}
+
+function missionOrder(state: GameState, m: Mission): GeneralOrder {
+  const name = m.kingdom ? kingdomName(state, m.kingdom) : "";
+  const g = state.general!;
+  const done = m.kind === "hold" ? g.defended - m.base : m.kind === "raids" ? g.raidsWon - m.base : m.kind === "sea" ? (g.sunk ?? 0) - m.base : 0;
+  const count = m.need > 1 ? ` (${Math.max(0, Math.min(m.need, done))}/${m.need})` : "";
+  const ring = m.kingdom ? kingdomInfo(state, m.kingdom).ring : 1;
+  const rival = g.rival ? kingdomName(state, g.rival) : "the enemy";
+  const reward = m.kind === "realm" ? 200 + 80 * ring : LATE.rewards[m.kind] ?? 200;
+  switch (m.kind) {
+    case "realm":
+      return { id: "realm", title: `Conquer ${name}`, text: `"${capital(name)} must kneel to me next. Declare war and take them."`, reward, kingdom: m.kingdom };
+    case "hold":
+      return { id: "hold", title: `Beat back ${m.need} landings${count}`, text: `"They will come for my shores now. Throw ${m.need} of their landings back into the sea."`, reward };
+    case "raids":
+      return { id: "raids", title: `Win ${m.need} raids${count}`, text: `"Bleed them, General. Burn their stores and bring me their gold: win me ${m.need} raids."`, reward };
+    case "sea":
+      return { id: "sea", title: `Sink ${m.need} enemy ships${count}`, text: `"Their fleets laugh at me from the water. Send ${m.need} of their ships to the bottom."`, reward };
+    case "rescue":
+      return { id: "rescue", title: `Rescue my envoys from ${name}`, text: `"${capital(name)} holds my envoys in chains. Raid them and bring my people home."`, reward, kingdom: m.kingdom };
+    case "treaty":
+      return { id: "treaty", title: `Make peace with ${name}`, text: `"I cannot fight the whole world at once. Win ${name} over with gifts and sign a treaty."`, reward, kingdom: m.kingdom };
+    case "rebels":
+      return m.retake
+        ? { id: "rebels", title: `Take back ${name}`, text: `"${capital(rival)} has taken ${name} from me! Take it back, General, before the rest of the world thinks me weak."`, reward, kingdom: m.kingdom }
+        : { id: "rebels", title: `Crush the rebels in ${name}`, text: `"${capital(name)} has risen against me! Take it back, and make an example of them."`, reward, kingdom: m.kingdom };
+    case "relieve":
+      return { id: "relieve", title: `Break the siege of ${name}`, text: `"${capital(rival)} besieges my lands in ${name}! March, and relieve them before they fall."`, reward, kingdom: m.kingdom };
+  }
+}
+
+function missionDone(state: GameState, m: Mission): boolean {
+  const g = state.general!;
+  const k = m.kingdom ? state.kingdoms?.[m.kingdom] : undefined;
+  switch (m.kind) {
+    case "realm":
+    case "rebels":
+      return !!k?.conquered;
+    case "hold":
+      return g.defended - m.base >= m.need;
+    case "raids":
+      return g.raidsWon - m.base >= m.need;
+    case "sea":
+      return (g.sunk ?? 0) - m.base >= m.need;
+    case "rescue":
+      return !!m.done || !!k?.conquered;
+    case "treaty":
+      return !!k?.treaty;
+    case "relieve":
+      return !!k?.conquered && !k.siege;
+  }
+}
+
+// A mission that can no longer be done (the kingdom now at war with us,
+// or the land fallen): the King thinks again.
+function missionVoid(state: GameState, m: Mission): boolean {
+  const g = state.general!;
+  const k = m.kingdom ? state.kingdoms?.[m.kingdom] : undefined;
+  if (m.kingdom && !k) return true;
+  if (m.kind === "treaty") return g.war.includes(m.kingdom!) || !!k?.conquered;
+  if (m.kind === "rescue") return !g.war.includes(m.kingdom!) && !k?.conquered;
+  if (m.kind === "relieve") return !k?.conquered;
+  if (m.kind === "hold" || m.kind === "raids") return !g.war.some((id) => !state.kingdoms?.[id]?.conquered);
+  return false;
+}
+
+// An urgent mission (rebels, a siege): set aside whatever he asked before.
+function urgent(state: GameState, gen: General, m: Mission): General {
+  return { ...gen, mission: m, orderSince: state.tick, extended: false, orderBonus: undefined, lastMission: gen.mission?.kind ?? gen.lastMission };
+}
+
+// Unrest in a conquered land, per tick: up with time (the more lands we
+// hold, the faster), down with soldiers posted there.
+export function unrestRate(state: GameState, id: KingdomId) {
+  const U = LATE.unrest;
+  const lands = ourLands(state).length;
+  return U.rate * (1 + U.perLand * Math.max(0, lands - 1)) * (U.diff[state.difficulty] ?? 1) - U.perGuard * (state.kingdoms?.[id]?.garrison ?? 0);
+}
+export const garrisoned = (state: GameState) => Object.values(state.kingdoms ?? {}).reduce((s, k) => s + (k.conquered ? (k.garrison ?? 0) : 0), 0);
+export function garrisonError(state: GameState, id: KingdomId, change: 1 | -1): string | null {
+  const k = state.kingdoms?.[id];
+  if (!k?.conquered || !lateGame(state)) return "Not now";
+  if (state.raid || state.legion || state.assault) return "Not during a battle";
+  if (change > 0 && state.soldiers < LATE.unrest.step + 5) return "Not enough soldiers to spare";
+  if (change < 0 && (k.garrison ?? 0) < LATE.unrest.step) return "No soldiers there";
+  return null;
+}
+export const calmCost = (state: GameState) => LATE.unrest.calmCost + LATE.unrest.calmPerEra * state.era;
+export function calmError(state: GameState, id: KingdomId): string | null {
+  const k = state.kingdoms?.[id];
+  if (!k?.conquered || !lateGame(state)) return "Not now";
+  if ((k.unrest ?? 0) < 10) return "They are quiet";
+  if (state.resources.currency < calmCost(state)) return "Not enough to pay for it";
+  return null;
+}
+// A siege of one of our lands: relieved by our army, in one battle.
+export function relieveError(state: GameState, id: KingdomId): string | null {
+  const k = state.kingdoms?.[id];
+  if (!k?.siege) return "No siege there";
+  if (state.raid || state.legion) return "We are under attack ourselves";
+  if (state.assault) return "Our warriors are already at sea";
+  if (recoveringFor(state) > 0) return `Our warriors are still recovering (${Math.ceil(recoveringFor(state) * tickSeconds(state))} s)`;
+  if (state.soldiers < CONQUEST.minWarriors) return `Need at least ${CONQUEST.minWarriors} warriors`;
+  return null;
+}
+export function relieveOdds(state: GameState, id: KingdomId) {
+  const s = state.kingdoms?.[id]?.siege;
+  const strength = conquestStrength(state);
+  if (!s || !strength) return 0;
+  const need = (s.force * LATE.rival.relieve * DIFFICULTIES[state.difficulty].raiders) / strength;
+  return Math.max(0, Math.min(1, (1.25 - need) / 0.5));
+}
+export const plotChoiceError = (state: GameState, choice: string) => {
+  const g = state.general;
+  if (!g) return "Not now";
+  if (choice === "answer") return !g.accused ? "Not now" : state.resources.currency < answerCost(state) ? "Not enough to pay for it" : null;
+  if (choice === "ignore") return g.accused ? null : "Not now";
+  return g.plot ? null : "Not now";
+};
+export const answerCost = (state: GameState) => LATE.plot.answer + LATE.plot.answerPerEra * state.era;
+// What holds the army back for now (a storm, fever, the King's summons).
+export const haltOf = (state: GameState) => (state.general?.halt && state.tick < state.general.halt.until ? state.general.halt : undefined);
+
+// A new King on the throne (a coup): how he feels about us, and he starts
+// with none of the old one's grudges.
+function newKing(gen: General, duke: number, favour: number): General {
+  return { ...gen, king: dukeOf(duke).king, favour, rudeRun: 0, sweet: 0, kindWords: 0, threatened: false, petitioned: {}, told: gen.won, cells: gen.cells };
+}
+
+function freshDuke(gen: General, rand: () => number): number {
+  const used = gen.dukesUsed ?? [];
+  const left = LATE.dukes.map((_, i) => i).filter((i) => !used.includes(i) && LATE.dukes[i].king !== gen.king);
+  return left.length ? left[Math.floor(rand() * left.length)] : Math.floor(rand() * LATE.dukes.length);
+}
+
+// Everything the late game brings, each tick: missions, unrest and
+// rebellions, the rival empire and its sieges, plots at court, coups
+// abroad, and storms, fevers and summons that hold the army back.
+function updateLate(state: GameState): GameState {
+  if (!lateGame(state) || !state.kingdoms) return state;
+  let gen = state.general!;
+  let next = state;
+  const log: string[] = [];
+  const t = state.tick;
+  const rand = mulberry32(state.seed + t * 41);
+  if (gen.lateAt === undefined) {
+    gen = { ...gen, lateAt: t, rivalAt: t + LATE.rival.first, plotAt: t + LATE.plot.first, coupAt: t + LATE.coupAbroad.first, eventAt: t + LATE.events.first };
+    log.push(`The King's first war is won, but holding an empire is harder than taking one. Conquered lands will grow restless, rivals will rise, and the court is full of plots.`);
+  }
+  // The mission: given when there is none, and changed when it can't be done.
+  if (!gen.mission || missionVoid({ ...next, general: gen }, gen.mission)) {
+    const was = gen.mission;
+    const m = pickMission({ ...next, general: gen }, was?.kind ?? gen.lastMission);
+    if (m || was) {
+      gen = { ...gen, mission: m, lastMission: was?.kind ?? gen.lastMission, orderSince: t, extended: false };
+      if (was && m) log.push(`King ${gen.king} thinks again. New orders: ${missionOrder({ ...next, general: gen }, m).title.replace(/ \(\d+\/\d+\)$/, "")}.`);
+    }
+  }
+  const kingdoms = { ...next.kingdoms! };
+  // Unrest in our lands; at 100 they rise.
+  for (const id of ourLands(next)) {
+    const k = kingdoms[id];
+    const unrest = Math.max(0, Math.min(100, (k.unrest ?? 0) + unrestRate(next, id)));
+    if (unrest >= 100) {
+      const lost = k.garrison ?? 0;
+      kingdoms[id] = { ...k, conquered: false, rebel: true, unrest: 0, warned: false, garrison: 0, siege: undefined, treaty: false, mood: DIPLOMACY.hostile - 20, hurt: LATE.unrest.rebelHurt, vassalOf: undefined };
+      if (!gen.war.includes(id)) gen = { ...gen, war: [...gen.war, id] };
+      const island = kingdomInfo(next, id).island;
+      if (island >= 0) next = { ...next, outposts: (next.outposts ?? []).filter((o) => o !== island) };
+      gen = rebuke(next, urgent(next, gen, { kind: "rebels", kingdom: id, base: 0, need: 1 }), -6, `The General let ${kingdomName(next, id)} rise in rebellion`, `${nameOf(next, id)} in revolt? You were meant to hold it, General, not hand it back!`);
+      log.push(`${nameOf(next, id)} rises in rebellion and throws off the King's rule!${lost ? ` The ${lost} soldiers posted there are cut down.` : ""} Take it back.`);
+    } else if (unrest >= LATE.unrest.warn && !k.warned) {
+      kingdoms[id] = { ...k, unrest, warned: true };
+      log.push(`${nameOf(next, id)} is close to revolt. Post soldiers there or pay to calm them, or it will rise.`);
+    } else kingdoms[id] = { ...k, unrest, warned: unrest < LATE.unrest.warn - 20 ? false : k.warned };
+  }
+  next = { ...next, kingdoms };
+  // Sieges: at the end, the garrison holds, or the land falls.
+  for (const id of ourLands(next)) {
+    const k = next.kingdoms![id];
+    if (!k.siege || t < k.siege.until) continue;
+    const holds = rand() < Math.min(0.9, ((k.garrison ?? 0) * LATE.rival.guard) / Math.max(1, k.siege.force));
+    const by = k.siege.by;
+    if (holds) {
+      next = { ...next, kingdoms: { ...next.kingdoms!, [id]: { ...k, siege: undefined } } };
+      log.push(`The soldiers posted in ${kingdomName(next, id)} held the walls: ${kingdomName(next, by)} gives up the siege.`);
+    } else {
+      const lost = k.garrison ?? 0;
+      next = { ...next, kingdoms: { ...next.kingdoms!, [id]: { ...k, conquered: false, siege: undefined, garrison: 0, unrest: 0, warned: false, vassalOf: by, mood: DIPLOMACY.hostile - 20, hurt: 0.2 } } };
+      if (!gen.war.includes(id)) gen = { ...gen, war: [...gen.war, id] };
+      const island = kingdomInfo(next, id).island;
+      if (island >= 0) next = { ...next, outposts: (next.outposts ?? []).filter((o) => o !== island) };
+      gen = rebuke(next, urgent(next, gen, { kind: "rebels", kingdom: id, base: 0, need: 1, retake: true }), -8, `The General let ${kingdomName(next, by)} take ${kingdomName(next, id)} by siege`, `You let them starve ${kingdomName(next, id)} into surrender while you sat in camp? Take it back!`);
+      log.push(`${nameOf(next, id)} falls to ${kingdomName(next, by)}'s siege${lost ? `, and the ${lost} soldiers posted there with it` : ""}. It bows to them now.`);
+    }
+  }
+  // The rival empire.
+  if (t >= (gen.rivalAt ?? Infinity)) {
+    gen = { ...gen, rivalAt: t + Math.round(LATE.rival.every * (0.8 + rand() * 0.4) * kingMood(next).raidGap), rivalTurn: (gen.rivalTurn ?? 0) + 1 };
+    const free = freeIds(next);
+    let rival = gen.rival && free.includes(gen.rival) ? gen.rival : undefined;
+    if (!rival && free.length >= 2) {
+      rival = [...free].sort((a, b) => kingdomDefense(next, b) - kingdomDefense(next, a))[0];
+      gen = { ...gen, rival };
+      log.push(`${nameOf(next, rival)} grows into a rival empire. It will bend the weak to its will, and it wants our lands.`);
+    } else if (rival) {
+      const kingdoms2 = { ...next.kingdoms! };
+      const r = kingdoms2[rival];
+      const prey = free.filter((id) => id !== rival && kingdoms2[id].vassalOf !== rival && !kingdoms2[id].treaty).sort((a, b) => kingdomDefense(next, a) - kingdomDefense(next, b));
+      const sieges = ourLands(next).filter((id) => !kingdoms2[id].siege);
+      const besieged = ourLands(next).some((id) => kingdoms2[id].siege);
+      if (sieges.length && !besieged && ((gen.rivalTurn ?? 0) % 2 === 0 || !prey.length)) {
+        const target = sieges.sort((a, b) => (kingdoms2[a].garrison ?? 0) - (kingdoms2[b].garrison ?? 0))[0];
+        const force = Math.max(6, Math.round(kingdomArmy(next, rival) * LATE.rival.force));
+        kingdoms2[target] = { ...kingdoms2[target], siege: { by: rival, until: t + LATE.rival.siegeTicks, force } };
+        if (!gen.war.includes(rival)) {
+          gen = { ...gen, war: [...gen.war, rival] };
+          kingdoms2[rival] = { ...r, treaty: false, port: false, mood: Math.min(r.mood, DIPLOMACY.hostile - 20) };
+        }
+        gen = urgent(next, gen, { kind: "relieve", kingdom: target, base: 0, need: 1 });
+        log.push(`${nameOf(next, rival)} lays siege to ${kingdomName(next, target)} with ${force} soldiers! Relieve it from the war council, or hope the soldiers posted there hold.`);
+      } else if (prey.length) {
+        const v = prey[0];
+        kingdoms2[v] = { ...kingdoms2[v], vassalOf: rival, pact: undefined };
+        kingdoms2[rival] = { ...kingdoms2[rival], might: Math.min(LATE.rival.maxMight, (r.might ?? 0) + LATE.rival.might) };
+        log.push(`${nameOf(next, v)} bows to ${kingdomName(next, rival)}. The rival empire grows stronger, and fights for its new subjects.`);
+      }
+      next = { ...next, kingdoms: kingdoms2 };
+    }
+  }
+  // Plots at court: a Duke plots against the King, or accuses us of it.
+  if (!gen.plot && !gen.accused && t >= (gen.plotAt ?? Infinity)) {
+    const duke = freshDuke(gen, rand);
+    const turn = (gen.plotTurn ?? 0) + 1;
+    gen = { ...gen, plotAt: t + Math.round(LATE.plot.every * (0.8 + rand() * 0.4)), plotTurn: turn, dukesUsed: [...(gen.dukesUsed ?? []), duke] };
+    if (turn % 3 === 2) {
+      gen = { ...gen, accused: { duke, until: t + LATE.plot.ticks } };
+      log.push(`${dukeOf(duke).duke} whispers to King ${gen.king} that you plot against him. Answer the charges, or the King may believe it.`);
+    } else {
+      gen = { ...gen, plot: { duke, until: t + LATE.plot.ticks } };
+      log.push(`A secret letter: ${dukeOf(duke).duke} plots to seize the throne from King ${gen.king}, and wants your army behind him. Warn the King, join the plot, or stay out of it.`);
+    }
+  }
+  if (gen.accused && t >= gen.accused.until) {
+    const d = dukeOf(gen.accused.duke).duke;
+    gen = rebuke(next, { ...gen, accused: undefined }, -12, `${d} accused the General of plotting, and the General never answered`, `${d} tells me you plot against me, and you do not even deny it?`);
+    log.push(`You never answered the charges of ${d}. King ${gen.king} believes some of it.`);
+  }
+  if (gen.plot && t >= gen.plot.until) {
+    const r = settlePlot(next, gen, "stay", rand);
+    gen = r.gen;
+    log.push(r.line);
+  }
+  // Coups abroad: a new ruler makes peace with us, or a warlord makes war.
+  if (t >= (gen.coupAt ?? Infinity)) {
+    gen = { ...gen, coupAt: t + Math.round(LATE.coupAbroad.every * (0.8 + rand() * 0.4)) };
+    const free = freeIds(next).filter((id) => id !== gen.rival);
+    if (free.length) {
+      const id = free[Math.floor(rand() * free.length)];
+      const kingdoms3 = { ...next.kingdoms! };
+      const k = kingdoms3[id];
+      const atWar = gen.war.includes(id);
+      const peace = atWar ? rand() < 0.5 : rand() < 0.3;
+      const partner = k.pact;
+      if (partner && kingdoms3[partner]) kingdoms3[partner] = { ...kingdoms3[partner], pact: undefined };
+      if (peace) {
+        kingdoms3[id] = { ...k, mood: Math.max(k.mood + 40, 0), pact: undefined, vassalOf: undefined, rebel: false };
+        gen = { ...gen, war: gen.war.filter((w) => w !== id) };
+        log.push(`A coup in ${kingdomName(next, id)}! The new ruler wants no war with us${atWar ? " and makes peace" : ""}${partner ? `, and breaks the alliance with ${kingdomName(next, partner)}` : ""}${k.vassalOf ? `, and no longer bows to ${kingdomName(next, k.vassalOf)}` : ""}.`);
+      } else {
+        kingdoms3[id] = { ...k, mood: Math.min(k.mood - 40, DIPLOMACY.hostile - 20), pact: undefined, treaty: false, port: false, hurt: 0, might: Math.min(LATE.rival.maxMight, (k.might ?? 0) + 0.15) };
+        if (!gen.war.includes(id)) gen = { ...gen, war: [...gen.war, id] };
+        log.push(`A coup in ${kingdomName(next, id)}! A warlord seizes power, rebuilds their army${partner ? `, throws over the alliance with ${kingdomName(next, partner)}` : ""}, and declares war on us.`);
+      }
+      next = { ...next, kingdoms: kingdoms3 };
+    }
+  }
+  // Things that hold the army back for a while.
+  if (t >= (gen.eventAt ?? Infinity)) {
+    gen = { ...gen, eventAt: t + Math.round(LATE.events.every * (0.8 + rand() * 0.4)) };
+    const kinds = ["storms", "fever", "summons", ...((gen.drill ?? 0) < 40 && next.soldiers >= 10 ? ["mutiny"] : [])].filter((k) => k !== gen.lastEvent);
+    const kind = kinds[Math.floor(rand() * kinds.length)];
+    gen = { ...gen, lastEvent: kind };
+    if (kind === "storms") {
+      gen = { ...gen, halt: { until: t + 60, why: "Winter storms: no fleet can sail" } };
+      log.push("Winter storms close the sea. No fleet of ours can sail for a while (about 90 seconds).");
+    } else if (kind === "fever") {
+      const gone = Math.max(1, Math.round(next.soldiers * 0.1));
+      next = loseSoldiers(next, gone);
+      gen = { ...gen, halt: { until: t + 40, why: "Camp fever: the army is too sick to march" } };
+      log.push(`Camp fever! ${gone} soldiers die, and the army is too sick to march for a while.`);
+    } else if (kind === "summons") {
+      gen = { ...gen, favour: clampFavour(gen.favour + 3), halt: { until: t + 40, why: "The King has summoned you to court" } };
+      log.push(`King ${gen.king} summons you to court for a feast and a long talk on strategy. No attacks until you are back.`);
+    } else {
+      const gone = Math.max(1, Math.round(next.soldiers * 0.06));
+      next = loseSoldiers(next, gone);
+      gen = { ...gen, drill: Math.max(0, (gen.drill ?? 0) - 10), halt: { until: t + 30, why: "Mutiny in the camp" } };
+      log.push(`Mutiny! Poorly drilled soldiers refuse to march: ${gone} desert before order is restored. Drill the army.`);
+    }
+  }
+  if (gen.halt && t >= gen.halt.until) gen = { ...gen, halt: undefined };
+  return { ...next, general: gen, log: log.length ? [...log.reverse(), ...next.log].slice(0, 30) : next.log };
+}
+
+// The Duke's plot, settled: we warn the King, join it, or stay out (or let
+// the time run out).
+function settlePlot(state: GameState, g: General, choice: "warn" | "join" | "stay", rand: () => number): { gen: General; line: string; dead?: boolean; coins?: number } {
+  const P = LATE.plot;
+  const d = dukeOf(g.plot!.duke);
+  const gen = { ...g, plot: undefined };
+  if (choice === "warn") {
+    if (rand() < (studied(state, "spies") ? P.warnSpies : P.warn)) {
+      const coins = P.reward + 50 * state.era;
+      return { gen: { ...gen, favour: clampFavour(gen.favour + tempered(state, 12)) }, coins, line: `You warn King ${g.king}. ${d.duke} is seized with the letters on him, and hanged. The King thanks you with ${coins} ${coinName(state)}.` };
+    }
+    return { gen: rebuke(state, gen, -6, `The General accused ${d.duke} of plotting, with no proof`, `You accuse my own Duke, and bring me no proof? I have no time for gossip, General.`), line: `You warn King ${g.king}, but ${d.duke} has burned the letters. The King thinks you a gossip.` };
+  }
+  if (choice === "join") {
+    if (rand() < Math.min(0.75, P.join + (gen.drill ?? 0) / 400)) {
+      return { gen: newKing(gen, g.plot!.duke, 85), line: `Your army marches on the palace. King ${g.king} flees, and ${d.duke} is crowned ${d.king}. The new ruler remembers who helped.` };
+    }
+    return { gen, dead: true, line: `The plot is betrayed. ${d.duke} is taken in the night, and under torture names you. King ${g.king}'s guards are already at your tent.` };
+  }
+  if (rand() < P.coup) return { gen: newKing(gen, g.plot!.duke, 45), line: `A coup! ${d.duke} seizes the throne, and King ${g.king} flees. ${d.king} does not trust a General who stood by and did nothing.` };
+  if (rand() < 0.5) return { gen: rebuke(state, gen, -8, `The plot of ${d.duke} failed, and the General knew of it and said nothing`, `You knew of the Duke's plot, and you said nothing to me? Whose general are you?`), line: `The plot of ${d.duke} fails and ends on the gallows, but someone whispers that you knew. King ${g.king} is cold with you.` };
+  return { gen, line: `The plot of ${d.duke} fails and ends on the gallows. Nobody knows you had the letter.` };
+}
+
+// Our choices in the late game.
+function lateAction(state: GameState, action: { type: "garrison"; kingdom: KingdomId; change: 1 | -1 } | { type: "calmLand"; kingdom: KingdomId } | { type: "relieveSiege"; kingdom: KingdomId } | { type: "plotChoice"; choice: "warn" | "join" | "stay" | "answer" | "ignore" }): GameState {
+  const g = state.general;
+  if (!g) return state;
+  const say = (s: GameState, line: string) => ({ ...s, log: [line, ...s.log].slice(0, 30) });
+  switch (action.type) {
+    case "garrison": {
+      if (garrisonError(state, action.kingdom, action.change)) return state;
+      const k = state.kingdoms![action.kingdom];
+      const step = LATE.unrest.step;
+      const moved = action.change > 0 ? loseSoldiers(state, step) : { ...state, soldiers: state.soldiers + step };
+      const garrison = (k.garrison ?? 0) + action.change * step;
+      return say({ ...moved, kingdoms: { ...state.kingdoms!, [action.kingdom]: { ...k, garrison } } }, action.change > 0 ? `${step} soldiers march to hold ${kingdomName(state, action.kingdom)} (${garrison} there now).` : `${step} soldiers come home from ${kingdomName(state, action.kingdom)} (${garrison} left there).`);
+    }
+    case "calmLand": {
+      if (calmError(state, action.kingdom)) return state;
+      const k = state.kingdoms![action.kingdom];
+      return say({ ...state, resources: spend(state.resources, { currency: calmCost(state) }), kingdoms: { ...state.kingdoms!, [action.kingdom]: { ...k, unrest: Math.max(0, (k.unrest ?? 0) - LATE.unrest.calm) } } }, `We pay ${kingdomName(state, action.kingdom)}'s lords and feed their poor. The unrest there dies down for now.`);
+    }
+    case "relieveSiege": {
+      if (relieveError(state, action.kingdom)) return state;
+      const k = state.kingdoms![action.kingdom];
+      const s = k.siege!;
+      const luck = 0.75 + mulberry32(state.seed + state.tick * 79)() * 0.5;
+      const won = conquestStrength(state) * luck >= s.force * LATE.rival.relieve * DIFFICULTIES[state.difficulty].raiders;
+      const fell = surgeons(state, Math.min(state.soldiers, Math.max(1, Math.round(state.soldiers * (won ? 0.12 : 0.25)))));
+      const counted = bumpStats(state, (st) => {
+        st.deaths.battle += fell;
+      });
+      const kingdoms = { ...state.kingdoms! };
+      if (won) {
+        kingdoms[action.kingdom] = { ...k, siege: undefined };
+        const r = kingdoms[s.by];
+        if (r) kingdoms[s.by] = { ...r, hurt: Math.min(0.6, (r.hurt ?? 0) + LATE.rival.hurt) };
+      }
+      const after = { ...loseSoldiers(counted, fell), kingdoms, raidedTick: state.tick };
+      const heard = generalHears(after, won ? "defended" : "defendLost");
+      return withMeters(
+        say(
+          heard,
+          won
+            ? `We march to ${kingdomName(state, action.kingdom)} and break ${kingdomName(state, s.by)}'s siege! ${fell} of ours fell, and their army limps home.`
+            : `We could not break the siege of ${kingdomName(state, action.kingdom)}: ${fell} of ours fell. The walls still hold, for now.`,
+        ),
+      );
+    }
+    case "plotChoice": {
+      if (plotChoiceError(state, action.choice)) return state;
+      if (action.choice === "answer") {
+        const d = dukeOf(g.accused!.duke).duke;
+        return withMeters(say({ ...state, resources: spend(state.resources, { currency: answerCost(state) }), general: { ...g, accused: undefined, favour: clampFavour(g.favour + tempered(state, 2)) } }, `You answer the charges of ${d} before the court, with witnesses and gifts. King ${g.king} believes you.`));
+      }
+      if (action.choice === "ignore") return withMeters(say({ ...state, general: { ...g, accused: { ...g.accused!, until: state.tick } } }, "You let the charges stand."));
+      const r = settlePlot(state, g, action.choice, mulberry32(state.seed + state.tick * 83));
+      const next = { ...state, general: r.gen, resources: r.coins ? gain(state.resources, { currency: r.coins }) : state.resources };
+      return withMeters(r.dead ? executed(next, r.line) : say(next, r.line));
+    }
+  }
 }
 
 // ---- What we say to the King ----
@@ -2641,11 +3093,11 @@ export function kingdomArmy(state: GameState, id: KingdomId) {
   const A = KINGDOM_ARMY;
   const since = state.tick - (k?.met ?? state.eraStartTick ?? 0);
   const grown = Math.max(0, Math.min(1, since / A.growTicks));
-  return Math.max(3, Math.round((A.base + A.perEra * state.era) * TEMPERS[info.temper].army * (1 + A.ring * (info.ring - 1)) * (1 + A.grow * grown) * (1 - (k?.hurt ?? 0)) * generalThreat(state)));
+  return Math.max(3, Math.round((A.base + A.perEra * state.era) * TEMPERS[info.temper].army * (1 + A.ring * (info.ring - 1)) * (1 + A.grow * grown) * (1 - (k?.hurt ?? 0)) * (1 + (k?.might ?? 0)) * generalThreat(state)));
 }
 export function kingdomDefense(state: GameState, id: KingdomId) {
   // Spies (General mode) find their weak points; a sworn ally sends men.
-  return Math.round(kingdomArmy(state, id) * KINGDOM_ARMY.arms[Math.min(state.era, KINGDOM_ARMY.arms.length - 1)] * (studied(state, "spies") ? 0.88 : 1) * (pactOf(state, id) ? 1 + PACTS.help : 1));
+  return Math.round(kingdomArmy(state, id) * KINGDOM_ARMY.arms[Math.min(state.era, KINGDOM_ARMY.arms.length - 1)] * (studied(state, "spies") ? 0.88 : 1) * (pactOf(state, id) || overlordOf(state, id) ? 1 + PACTS.help : 1));
 }
 // Naval doctrine (General mode): warships fight twice as hard in our attacks.
 const navyFactor = (state: GameState) => (studied(state, "navy") ? 2 : 1);
@@ -2722,7 +3174,7 @@ function sinkTheirs(state: GameState, id: KingdomId, sunk: number): GameState {
   if (!sunk || !state.kingdoms?.[id]) return state;
   const k = state.kingdoms[id];
   const left = Math.max(0, (k.sunk ?? 0) - Math.floor((state.tick - (k.sunkAt ?? state.tick)) / (NAVAL.rebuild[state.difficulty] ?? 90)));
-  return { ...state, kingdoms: { ...state.kingdoms, [id]: { ...k, sunk: left + sunk, sunkAt: state.tick } } };
+  return { ...state, general: state.general ? { ...state.general, sunk: (state.general.sunk ?? 0) + sunk } : state.general, kingdoms: { ...state.kingdoms, [id]: { ...k, sunk: left + sunk, sunkAt: state.tick } } };
 }
 // Field surgeons (General mode): a third fewer of ours die in our attacks.
 const surgeons = (state: GameState, fell: number) => (studied(state, "surgeons") ? Math.round(fell * (2 / 3)) : fell);
@@ -2862,7 +3314,7 @@ export function conquestError(state: GameState, kingdom: KingdomId): string | nu
   if (state.plague) return "Not while the plague is coming";
   if (state.raid || state.legion) return "We are under attack ourselves";
   if (state.assault) return "Our warriors are already at sea";
-  if (state.assault) return "Our warriors are already at sea";
+  if (haltOf(state)) return haltOf(state)!.why;
   if (k.treaty) return "We have a treaty with them";
   if (state.general && !state.general.war.includes(kingdom)) return "Declare war on them first";
   if (recoveringFor(state) > 0) return `Our warriors are still recovering (${Math.ceil(recoveringFor(state) * tickSeconds(state))} s)`;
@@ -2882,7 +3334,7 @@ function conquer(state: GameState, kingdom: KingdomId, fought?: { won: boolean; 
   const soldiers = state.soldiers - fell;
   const kingdoms = { ...state.kingdoms! };
   if (won) {
-    kingdoms[kingdom] = { ...kingdoms[kingdom], conquered: true, treaty: false, mood: 0 };
+    kingdoms[kingdom] = { ...kingdoms[kingdom], conquered: true, treaty: false, mood: 0, unrest: kingdoms[kingdom].rebel || kingdoms[kingdom].vassalOf ? LATE.unrest.retaken : 0, warned: false, garrison: 0, rebel: false, vassalOf: undefined, siege: undefined, might: 0 };
     // The other kingdom fears we are next.
     for (const id of Object.keys(kingdoms) as KingdomId[])
       if (id !== kingdom && !kingdoms[id].conquered) kingdoms[id] = { ...kingdoms[id], treaty: false, mood: Math.max(-100, kingdoms[id].mood + CONQUEST.fear) };
@@ -2980,6 +3432,7 @@ export function kingdomRaidError(state: GameState, kingdom: KingdomId): string |
   if (k.conquered) return "It is ours already";
   if (state.plague) return "Not while the plague is coming";
   if (state.raid || state.legion) return "We are under attack ourselves";
+  if (haltOf(state)) return haltOf(state)!.why;
   if (k.treaty) return "We have a treaty with them";
   if (state.general && !state.general.war.includes(kingdom)) return "Declare war on them first";
   if (recoveringFor(state) > 0) return `Our warriors are still recovering (${Math.ceil(recoveringFor(state) * tickSeconds(state))} s)`;
@@ -3025,7 +3478,9 @@ function raidKingdom(state: GameState, kingdom: KingdomId, fought?: { won: boole
       ...state.log,
     ].slice(0, 30),
   };
-  return withMeters(generalHears(next, won ? "raidWon" : "raidLost"));
+  const m = next.general?.mission;
+  const freed = won && m?.kind === "rescue" && m.kingdom === kingdom ? { ...next, general: { ...next.general!, mission: { ...m, done: true } }, log: [`Our raiders broke into ${name}'s dungeons and freed the King's envoys!`, ...next.log].slice(0, 30) } : next;
+  return withMeters(generalHears(freed, won ? "raidWon" : "raidLost"));
 }
 
 // Where ships sail from: a Shipyard, or the Grand Harbour once finished.
@@ -7661,7 +8116,7 @@ function updateRaids(state: GameState): GameState {
         : 0;
     const shipLost = escorted ? escort!.lost : fleet && strength > fleet * WARSHIP.outgunned && rand() < WARSHIP.lose ? 1 : 0;
     const ships = (n: number) => (n === 1 ? warshipName(state).toLowerCase() : `${n} ${warshipName(state).toLowerCase()}s`);
-    const kindName = escort?.battle ? FLEETS[escort.battle.kind].name : "warships";
+    const kindName = escort?.battle ? FLEETS[escort.battle.kind].ships : "warships";
     const seaNews = escorted
       ? [
           fleet
@@ -8844,6 +9299,12 @@ function step(state: GameState, action: Action): GameState {
         log: [`By order of King ${g.king}, we declare war on ${kingdomName(state, action.kingdom)}! Their armies will come for us too.${pactOf(state, action.kingdom) ? ` Their ally, ${kingdomName(state, pactOf(state, action.kingdom)!)}, will join them.` : ""}`, ...state.log].slice(0, 30),
       }));
     }
+
+    case "garrison":
+    case "calmLand":
+    case "relieveSiege":
+    case "plotChoice":
+      return withMeters(lateAction(state, action));
 
     case "askKing": {
       const g = state.general;

@@ -6,7 +6,7 @@
 // busy, or after a long talk, he falls back to lines of the game's own. The
 // Gemini key never comes here: it stays a secret of the Edge Function.
 import { GENERAL, formatYear } from "@/game/content";
-import { archersOf, generalOrder, kingMood, kingTone, type KingTone, kingdomArmy, kingdomName, mercsOf, orderDueIn, orderReward, petitionOf, ridersOf, titleName, warshipsOf } from "@/game/engine";
+import { archersOf, dukeOf, generalOrder, kingMood, kingTone, type KingTone, kingdomArmy, kingdomName, mercsOf, orderDueIn, orderReward, petitionOf, ridersOf, titleName, warshipsOf } from "@/game/engine";
 import type { GameState, KingdomId } from "@/game/types";
 import { isSwearing } from "@/game/swears";
 import { isOffensive } from "./names";
@@ -60,11 +60,24 @@ export function warNow(state: GameState): string {
   for (const id of Object.keys(state.kingdoms ?? {}) as KingdomId[]) {
     const k = state.kingdoms![id];
     const name = kingdomName(state, id);
-    lines.push(k.conquered ? `${name}: conquered, ours now.` : `${name}: ${g?.war.includes(id) ? "at war with us" : k.treaty ? "at peace (treaty)" : "not at war"}, army of about ${kingdomArmy(state, id)}.`);
+    const held = [
+      (k.unrest ?? 0) >= 50 ? `restless (unrest ${Math.round(k.unrest!)}%)` : "",
+      k.garrison ? `${k.garrison} of our soldiers posted there` : "",
+      k.siege ? `besieged by ${kingdomName(state, k.siege.by)}` : "",
+    ].filter(Boolean);
+    const free = [g?.rival === id ? "a rival empire" : "", k.rebel ? "rebels who threw off the King's rule" : "", k.vassalOf ? `bows to ${kingdomName(state, k.vassalOf)}` : ""].filter(Boolean);
+    lines.push(
+      k.conquered
+        ? `${name}: conquered, ours now${held.length ? `; ${held.join(", ")}` : ""}.`
+        : `${name}: ${g?.war.includes(id) ? "at war with us" : k.treaty ? "at peace (treaty)" : "not at war"}, army of about ${kingdomArmy(state, id)}${free.length ? `; ${free.join(", ")}` : ""}.`,
+    );
   }
+  if (g?.accused) lines.push(`${dukeOf(g.accused.duke).duke} has told the King that the General plots against him; the General has not answered yet.`);
   if (state.raid) lines.push(`An enemy army of ${state.raid.strength} is landing on our shore right now!`);
   if (state.assault) lines.push("Our army is at sea, attacking an enemy island right now.");
-  if (state.log.length) lines.push(`Lately: ${state.log.slice(0, 3).join(" | ")}`);
+  // (A secret letter about a plot against him is not his to see.)
+  const lately = state.log.filter((l) => !l.startsWith("A secret letter")).slice(0, 3);
+  if (lately.length) lines.push(`Lately: ${lately.join(" | ")}`);
   return lines.join("\n").slice(0, 1500);
 }
 
