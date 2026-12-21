@@ -4549,6 +4549,28 @@ export const GENERAL = {
   // heart (drill) and some desert.
   // What a unit of each good costs in coin, for the war's costs (see warCost).
   coinFor: { food: 2, wood: 2, stone: 3, knowledge: 4 },
+  // The enemy's armourers (General mode): every `every` ticks the enemy
+  // kingdoms reach a new weapon age of their own (twice as fast while they
+  // are `behind` or more ages behind ours), at most `ahead` ages past ours.
+  // How hard each of their fighters is in battle: `start` (by difficulty),
+  // `perAge` more for each of their ages. Their armies are `grow` bigger too.
+  foes: {
+    every: { first: 900, easy: 720, normal: 580, hard: 500 } as Record<DifficultyId, number>,
+    ahead: { first: 0, easy: 1, normal: 1, hard: 2 } as Record<DifficultyId, number>,
+    start: { first: 0.9, easy: 1.05, normal: 1.25, hard: 1.4 } as Record<DifficultyId, number>,
+    // On the battlefield they fight this much harder again than the odds
+    // the war council works out (a fight there has to be won, not counted).
+    // (`field`: when we attack them; `landing`: their armies landing on our shores.)
+    field: { first: 1, easy: 1.05, normal: 1.15, hard: 1.25 } as Record<DifficultyId, number>,
+    landing: { first: 1.3, easy: 1.7, normal: 2, hard: 2.1 } as Record<DifficultyId, number>,
+    behind: 2,
+    perAge: 0.25,
+    grow: 0.06,
+  },
+  // Weapon ages come quicker in General mode (war is the whole game): the
+  // armourers need `ageTicks`, and funding them buys `fundTicks` of work.
+  ageTicks: { base: 320, per: 70 },
+  fundTicks: 200,
   // War studies: General mode's own advancements, paid from the war chest
   // (the town's advancements are the King's business).
   studies: [

@@ -9,6 +9,7 @@ import { useState, type ReactNode } from "react";
 import { ERAS, formatYear, LAST, LAST_TUTORIAL, LESSONS, METERS, METER_SDG, MIN_SUSTAINABILITY_FOR_BEST_ENDING, REAL_CO2 } from "@/game/content";
 import { clearSave, currentGoal, goalSteps, lastFocus, lastProblems, makeDebrief, readyForNextEra, secs } from "@/game/engine";
 import type { GameState } from "@/game/types";
+import type { IconId } from "@/game/sprites";
 import type { Debrief as DebriefData } from "@/game/types";
 import { useGame } from "@/components/civ/game-provider";
 import { LeaderboardPanel } from "./online";
@@ -97,13 +98,13 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
     d.kind === "era"
       ? `${ERA_ENDS[d.era] ?? `${who} are ready for what comes next.`} Here is how you got here.`.replace("{who}", who)
       : d.kind === "final" && state.mode === "general" && state.general?.crowned
-        ? `Your coup won in ${formatYear(d.year)}. King ${state.general.king} fled, and you took his throne after ${state.general.won} battles won for him. The kingdom and its wars are yours now.`
+        ? `Your coup won in ${formatYear(d.year)}. King ${state.general.king} fled, and you took his throne. The kingdom and its wars are yours now.`
       : d.kind === "final" && state.mode === "general"
-        ? `${who} won King ${state.general?.king ?? ""}'s war in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won, ${state.general?.lost ?? 0} lost, and both kingdoms taken. You are his Lord Marshal now.`
+        ? `${who} won King ${state.general?.king ?? ""}'s war in ${formatYear(d.year)}. You are his Lord Marshal now.`
       : d.kind === "final" && state.mode === "free"
         ? `${who} beat the Crown's armies, made a friend abroad and grew into a free, happy people of ${Math.floor(state.population)} by ${formatYear(d.year)}.`
       : state.lostTo === "dungeon"
-        ? `King ${state.general?.king ?? ""} lost all patience with you in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won and ${state.general?.lost ?? 0} lost. He threw you in the dungeon, and a new general has taken your place.`
+        ? `King ${state.general?.king ?? ""} lost all patience with you in ${formatYear(d.year)}. He threw you in the dungeon, and a new general has taken your place.`
       : state.lostTo === "treason" && state.general?.crime === "coup"
         ? `Your coup against King ${state.general.king} failed in ${formatYear(d.year)}. His guards took you in the throne room, and you were executed for treason.`
       : state.lostTo === "treason" && state.general?.crime === "conspiracy"
@@ -113,7 +114,7 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
       : state.lostTo === "treason"
         ? `You spoke against King ${state.general?.king ?? ""} when he was already sick of you. In ${formatYear(d.year)} he had you executed for treason, and a new general has taken your place.`
       : state.lostTo === "dismissed"
-        ? `King ${state.general?.king ?? ""} ran out of patience with you in ${formatYear(d.year)}: ${state.general?.won ?? 0} battles won and ${state.general?.lost ?? 0} lost. Another general will finish his war.`
+        ? `King ${state.general?.king ?? ""} ran out of patience with you in ${formatYear(d.year)}. Another general will finish his war.`
       : d.kind === "final" && state.mode === "last"
         ? `${who} cleared the air, run on clean power, and give ${Math.floor(state.population)} people a home and food, with the forest still standing, in ${formatYear(d.year)}.`
       : d.kind === "final"
@@ -160,6 +161,10 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
           </div>
         </div>
 
+        {state.mode === "general" ? (
+          <GeneralAchievements state={state} />
+        ) : (
+          <>
         <div className={cn("font-pixel mt-4 border-l-4 px-3 py-2", tier.tone)} data-testid="ending-tier">
           <div className="text-lg font-semibold">{tier.title}</div>
           <p className="text-sm">
@@ -249,6 +254,9 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
           </>
         )}
 
+          </>
+        )}
+
         {/* The story is over (won or lost): post it to the leaderboard. */}
         {d.kind !== "era" && <SpeedrunPanel />}
         {d.kind !== "era" && <LeaderboardPanel />}
@@ -289,6 +297,32 @@ export function Debrief({ onRestart }: { onRestart: () => void }) {
             </>
           )}
         </div>
+      </div>
+    </div>
+  );
+}
+
+// General mode's end: only what you achieved as the King's general.
+function GeneralAchievements({ state }: { state: GameState }) {
+  const g = state.general;
+  const wars = Object.values(state.kingdoms ?? {}).filter((k) => k.conquered).length;
+  const tiles: { label: string; value: number; icon: IconId }[] = [
+    { label: "Wars won", value: wars, icon: "crown" },
+    { label: "Battles won", value: g?.won ?? 0, icon: "sword" },
+    { label: "Enemies killed", value: g?.killed ?? 0, icon: "skull" },
+    { label: "Enemy ships sunk", value: g?.sunk ?? 0, icon: "anchor" },
+  ];
+  return (
+    <div className="mt-4" data-testid="general-achievements">
+      <h3 className="font-pixel mb-2 font-semibold text-emerald-800">Your achievements</h3>
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        {tiles.map((t) => (
+          <div key={t.label} className="font-pixel flex flex-col items-center border-2 border-[#140e0a] bg-amber-50 px-2 py-3 text-center" data-testid={`achieve-${t.label.toLowerCase().replace(/ /g, "-")}`}>
+            <PixelIcon name={t.icon} size={28} />
+            <span className="font-num mt-1 text-3xl font-bold">{t.value.toLocaleString()}</span>
+            <span className="text-xs text-stone-700">{t.label}</span>
+          </div>
+        ))}
       </div>
     </div>
   );

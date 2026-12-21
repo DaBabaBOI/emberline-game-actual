@@ -75,6 +75,10 @@ import {
   royalGuard,
   swayCost,
   swayError,
+  ageNeed,
+  foeAge,
+  weaponAge,
+  weaponAgeName,
 } from "@/game/engine";
 import type { KingdomId, Resources } from "@/game/types";
 import type { IconId } from "@/game/sprites";
@@ -237,6 +241,7 @@ export function GeneralCard() {
         </div>
       )}
       <LateNotices state={state} dispatch={dispatch} openWar={() => setPanel("war")} />
+      <ArmsLine state={state} openWar={() => setPanel("war")} />
       <div className="mt-2 grid grid-cols-2 gap-1.5">
         <button type="button" onClick={() => setPanel("war")} className="pixel-btn font-pixel bg-red-800 px-2 py-1 text-sm text-white hover:bg-red-700" data-testid="open-war-council">
           War council
@@ -246,6 +251,36 @@ export function GeneralCard() {
         </button>
       </div>
     </div>
+  );
+}
+
+// Our weapons and theirs, at a glance (the armourers are in the War council).
+function ArmsLine({ state, openWar }: { state: Game["state"]; openWar: () => void }) {
+  if (!state.realms) return null;
+  const ours = weaponAge(state);
+  const theirs = foeAge(state);
+  const r = state.realms;
+  const done = Math.min(1, r.work / ageNeed(ours, state));
+  return (
+    <button
+      type="button"
+      onClick={openWar}
+      className="mt-1.5 block w-full border border-[#140e0a]/40 bg-white/50 px-2 py-1 text-left text-[10px] hover:bg-white/80"
+      title="Our weapon age and the enemy's. Open the War council to hurry the armourers."
+      data-testid="arms-line"
+    >
+      <span className="flex justify-between gap-2">
+        <span>
+          Ours: <b>{weaponAgeName(ours)}</b>
+        </span>
+        <span className={cn(theirs > ours ? "font-semibold text-red-700" : theirs === ours ? "text-amber-800" : "text-stone-600")}>
+          Enemy: <b>{weaponAgeName(theirs)}</b>
+        </span>
+      </span>
+      <span className="mt-0.5 block h-1 bg-stone-300" aria-label="Armourers' progress">
+        <span className="block h-full bg-amber-500" style={{ width: `${Math.round(done * 100)}%` }} />
+      </span>
+    </button>
   );
 }
 

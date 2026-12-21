@@ -166,7 +166,7 @@ import { mulberry32 } from "./noise";
 import { FLEETS, SEA_WEATHER, seaBattle, type FleetKind, type SeaBattle, type SeaWeather } from "./sea";
 import { COUNCIL, LAWS, leanOn } from "./council";
 import { ECONOMY, FORTUNES, INCOME, LEVELS, economyEffects, economyMood, hasEconomy, incomeOf, levelFor, startingLuck, unpaid, wageBill } from "./economy";
-import { MAX_FIGHTERS, counterPlan, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
+import { FIGHTERS, MAX_FIGHTERS, counterPlan, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
 import { sealMatches, sealOf } from "./seal";
 import { isSwearing } from "./swears";
 import { farRealm, farRealmId, farRealmIndex, generateWorld, growWorld, homeName, isleById, islandOfKingdom, islesNear, kingdomIdOf } from "./world";
@@ -273,6 +273,7 @@ export type Action =
   | { type: "seeNameEgg" }
   // The weapon ages: pay the armourers to hurry the next one; the new age's card is read.
   | { type: "fundArmourers" }
+  | { type: "rushArmourers" }
   | { type: "seeAge" }
   // Leader mode: send a villager to work at a building; strike a raider.
   | { type: "leaderAssign"; tileId: number; who: string }
@@ -741,7 +742,44 @@ function advanceOrders(state: GameState): GameState {
 export function generalThreat(state: GameState): number {
   if (state.mode !== "general") return 1;
   const taken = Object.values(state.kingdoms ?? {}).filter((k) => k.conquered).length;
-  return 1 + taken * kingMood(state).raidMore;
+  return (1 + taken * kingMood(state).raidMore) * (1 + GENERAL.foes.grow * foeAge(state));
+}
+
+// ---- The enemy's armourers (General mode) ----
+// The enemy kingdoms reach new weapon ages too, as time goes on: their
+// armies grow, and each of their fighters fights harder.
+export const foeAge = (state: GameState) => (state.mode === "general" ? (state.general?.foeAge ?? 0) : 0);
+// How hard each of their fighters is in a battle (our side's is usBoost).
+export function foeArms(state: GameState) {
+  if (state.mode !== "general") return 1;
+  const F = GENERAL.foes;
+  return (F.start[state.difficulty] ?? F.start.normal) * (1 + F.perAge * foeAge(state));
+}
+// ...and on the battlefield (see GENERAL.foes.field).
+export const foeField = (state: GameState, landing = false) =>
+  state.mode === "general" ? foeArms(state) * ((landing ? GENERAL.foes.landing : GENERAL.foes.field)[state.difficulty] ?? 1) : 1;
+// Enemy fighters killed (General mode keeps count, for the end).
+export function slew(state: GameState, n: number): GameState {
+  const g = state.general;
+  if (!g || state.mode !== "general" || !(n > 0)) return state;
+  return { ...state, general: { ...g, killed: (g.killed ?? 0) + Math.round(n) } };
+}
+// Their armourers at work, a tick at a time: quicker while they are far
+// behind ours, and never more than a little ahead.
+function updateFoes(state: GameState, gen: NonNullable<GameState["general"]>): { gen: NonNullable<GameState["general"]>; log: string[] } {
+  const F = GENERAL.foes;
+  const ours = weaponAge(state);
+  // Older saves: they start an age behind ours.
+  const age = gen.foeAge ?? Math.max(0, ours - 1);
+  const most = ours + (F.ahead[state.difficulty] ?? 1);
+  if (age >= most) return { gen: gen.foeAge === undefined ? { ...gen, foeAge: age, foeWork: 0 } : gen, log: [] };
+  const work = (gen.foeWork ?? 0) + (ours - age >= F.behind ? 2 : 1);
+  if (work < (F.every[state.difficulty] ?? F.every.normal)) return { gen: { ...gen, foeAge: age, foeWork: work }, log: [] };
+  const next = age + 1;
+  return {
+    gen: { ...gen, foeAge: next, foeWork: 0 },
+    log: [`Our spies report: the enemy kingdoms now fight with ${weaponAgeName(next).toLowerCase()}. Their armies are stronger than before${next > ours ? ", and better armed than ours" : ""}.`],
+  };
 }
 
 // What the current order pays when done: its reward, by how pleased the King
@@ -940,6 +978,12 @@ function updateGeneral(state: GameState): GameState {
     next = pacts.state;
     gen = pacts.gen;
     log.push(...pacts.log);
+  }
+  // Their armourers.
+  {
+    const foes = updateFoes(next, gen);
+    gen = foes.gen;
+    log.push(...foes.log);
   }
   // Payday.
   if (next.tick >= gen.paidAt + GENERAL.payday) {
@@ -3196,11 +3240,27 @@ export function weaponAgeDetail(age: number) {
   return age < list.length ? list[age].detail : "Bigger, faster, further: the armourers never stop.";
 }
 // The armourers' work for the age after this one.
-export const ageNeed = (age: number) => REALMS.ageTicks.base + REALMS.ageTicks.per * age;
+// (Quicker in General mode, where war is the whole game.)
+export const ageNeed = (age: number, state?: GameState) =>
+  state?.mode === "general" ? GENERAL.ageTicks.base + GENERAL.ageTicks.per * age : REALMS.ageTicks.base + REALMS.ageTicks.per * age;
 export const fundCost = (state: GameState) => ({ currency: REALMS.fund.coins + REALMS.fund.perAge * weaponAge(state) });
+// How much work one payment buys.
+export const fundTicks = (state: GameState) => (state.mode === "general" ? GENERAL.fundTicks : REALMS.fund.ticks);
 export function fundError(state: GameState): string | null {
   if (!realmsOn(state) || !state.realms) return "Not yet";
   if (!canAfford(state, fundCost(state))) return "Not enough to pay for it";
+  return null;
+}
+// Paying for all the work left at once: the next weapon age right now.
+export function rushCost(state: GameState) {
+  const r = state.realms;
+  if (!r) return { currency: 0 };
+  const left = Math.max(0, ageNeed(r.age, state) - r.work);
+  return { currency: Math.max(1, Math.ceil(left / fundTicks(state))) * fundCost(state).currency };
+}
+export function rushError(state: GameState): string | null {
+  if (!realmsOn(state) || !state.realms) return "Not yet";
+  if (!canAfford(state, rushCost(state))) return "Not enough to pay for it";
   return null;
 }
 // How much harder our army fights for its weapons.
@@ -3234,7 +3294,7 @@ function updateRealms(state: GameState): GameState {
   }
   const r = state.realms;
   const work = r.work + 1;
-  if (work < ageNeed(r.age)) return { ...state, realms: { ...r, work } };
+  if (work < ageNeed(r.age, state)) return { ...state, realms: { ...r, work } };
   return newAge(state);
 }
 function newAge(state: GameState): GameState {
@@ -3462,7 +3522,7 @@ export function raidParty(state: GameState) {
 export function raidOdds(state: GameState, kingdom: KingdomId) {
   const { strength } = raidParty(state);
   if (!strength) return 0;
-  const need = (kingdomRaidDefense(state, kingdom) * DIFFICULTIES[state.difficulty].raiders) / strength;
+  const need = (kingdomRaidDefense(state, kingdom) * foeArms(state) * DIFFICULTIES[state.difficulty].raiders) / strength;
   return Math.max(0, Math.min(1, (1.25 - need) / 0.5));
 }
 
@@ -3474,7 +3534,7 @@ function conquestStrength(state: GameState) {
 export function conquestOdds(state: GameState, kingdom: KingdomId) {
   const strength = conquestStrength(state);
   if (!strength) return 0;
-  const need = (kingdomDefense(state, kingdom) * DIFFICULTIES[state.difficulty].raiders) / strength;
+  const need = (kingdomDefense(state, kingdom) * foeArms(state) * DIFFICULTIES[state.difficulty].raiders) / strength;
   return Math.max(0, Math.min(1, (1.25 - need) / 0.5));
 }
 
@@ -3493,10 +3553,10 @@ export function conquestError(state: GameState, kingdom: KingdomId): string | nu
   return null;
 }
 
-function conquer(state: GameState, kingdom: KingdomId, fought?: { won: boolean; fell: number }): GameState {
+function conquer(state: GameState, kingdom: KingdomId, fought?: { won: boolean; fell: number; slain?: number }): GameState {
   const strength = conquestStrength(state);
   const luck = 0.75 + mulberry32(state.seed + state.tick * 73)() * 0.5;
-  const won = fought ? fought.won : strength * luck >= kingdomDefense(state, kingdom) * DIFFICULTIES[state.difficulty].raiders;
+  const won = fought ? fought.won : strength * luck >= kingdomDefense(state, kingdom) * foeArms(state) * DIFFICULTIES[state.difficulty].raiders;
   const fell = surgeons(state, fought ? Math.min(state.soldiers, fought.fell) : Math.min(state.soldiers, Math.max(1, Math.round(state.soldiers * (won ? CONQUEST.losses.won : CONQUEST.losses.lost)))));
   const name = kingdomName(state, kingdom);
   const counted = bumpStats(state, (st) => {
@@ -3511,7 +3571,7 @@ function conquer(state: GameState, kingdom: KingdomId, fought?: { won: boolean; 
       if (id !== kingdom && !kingdoms[id].conquered) kingdoms[id] = { ...kingdoms[id], treaty: false, mood: Math.max(-100, kingdoms[id].mood + CONQUEST.fear) };
   } else kingdoms[kingdom] = { ...kingdoms[kingdom], treaty: false, mood: Math.max(-100, Math.min(DIPLOMACY.hostile - 10, kingdoms[kingdom].mood + KINGDOM_RAID.mood)), hurt: Math.min(0.6, (kingdoms[kingdom].hurt ?? 0) + KINGDOM_ARMY.hurt / 2) };
   const island = kingdomInfo(state, kingdom).island;
-  const heard = generalHears(counted, won ? "conquered" : "conquestLost");
+  const heard = slew(generalHears(counted, won ? "conquered" : "conquestLost"), fought ? (fought.slain ?? 0) : kingdomDefense(state, kingdom) * (won ? 0.5 : 0.2));
   return withMeters({
     ...heard,
     // The siege engines are used up at their walls, win or lose.
@@ -3593,7 +3653,7 @@ export function assaultSetup(state: GameState, assault: { kingdom: KingdomId; mo
   const waves = planWaves({ seed, era: state.era, theirs, attack: assault.mode, big: true, ally: allyName(state, assault.kingdom), more: moreWaves(state) });
   // Our ships shelled them from the bay before we landed.
   const shell = state.assault?.sea?.shell ?? 0;
-  return { seed, ours, theirs, usBoost, themBoost: themBoost * (1 - shell), tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart: state.mode === "general" };
+  return { seed, ours, theirs, usBoost, themBoost: themBoost * foeField(state) * (1 - shell), tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart: state.mode === "general" };
 }
 export const assaulting = (state: GameState) => !!state.assault;
 
@@ -3612,10 +3672,10 @@ export function kingdomRaidError(state: GameState, kingdom: KingdomId): string |
 }
 
 // `fought`: how it went on the battlefield (else a roll of the dice).
-function raidKingdom(state: GameState, kingdom: KingdomId, fought?: { won: boolean; fell: number }): GameState {
+function raidKingdom(state: GameState, kingdom: KingdomId, fought?: { won: boolean; fell: number; slain?: number }): GameState {
   const { sent, strength } = raidParty(state);
   const luck = 0.75 + mulberry32(state.seed + state.tick * 71)() * 0.5;
-  const won = fought ? fought.won : strength * luck >= kingdomRaidDefense(state, kingdom) * DIFFICULTIES[state.difficulty].raiders;
+  const won = fought ? fought.won : strength * luck >= kingdomRaidDefense(state, kingdom) * foeArms(state) * DIFFICULTIES[state.difficulty].raiders;
   const fell = surgeons(state, fought ? Math.min(state.soldiers, fought.fell) : Math.min(state.soldiers, Math.max(1, Math.round(sent * (won ? KINGDOM_RAID.losses.won : KINGDOM_RAID.losses.lost)))));
   const loot = won ? kingdomLoot(state, kingdom) : {};
   const name = kingdomName(state, kingdom);
@@ -3651,7 +3711,7 @@ function raidKingdom(state: GameState, kingdom: KingdomId, fought?: { won: boole
   };
   const m = next.general?.mission;
   const freed = won && m?.kind === "rescue" && m.kingdom === kingdom ? { ...next, general: { ...next.general!, mission: { ...m, done: true } }, log: [`Our raiders broke into ${name}'s dungeons and freed the King's envoys!`, ...next.log].slice(0, 30) } : next;
-  return withMeters(generalHears(freed, won ? "raidWon" : "raidLost"));
+  return withMeters(slew(generalHears(freed, won ? "raidWon" : "raidLost"), fought ? (fought.slain ?? 0) : kingdomRaidDefense(state, kingdom) * (won ? 0.5 : 0.2)));
 }
 
 // Where ships sail from: a Shipyard, or the Grand Harbour once finished.
@@ -7866,7 +7926,7 @@ export function sellOffer(state: GameState, give: "food" | "wood" | "stone") {
 // fight starts the moment the two sides meet; training a warrior mid-fight
 // still changes the outcome).
 function raidBattle(state: GameState, raid: Raid): Battle {
-  const won = defenseStrength(state) >= raid.strength;
+  const won = defenseStrength(state) >= raid.strength * (raid.kingdom ? foeArms(state) : 1);
   return {
     tick: state.tick,
     start: raid.fightStart ?? state.tick,
@@ -8138,7 +8198,7 @@ export function commandSetup(state: GameState, raid: Raid, placements: Placed[])
   // Roman soldiers are drilled: better arms, and they hold their nerve where
   // raiders break and run.
   if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { ...ourNerve(state), them: 0.6 }, waves, captain: "centurion", smart };
-  return { seed, ours, theirs, usBoost, themBoost, tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart };
+  return { seed, ours, theirs, usBoost, themBoost: themBoost * foeField(state, true), tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart };
 }
 
 // What their leader in a battle is called, by era.
@@ -8198,9 +8258,9 @@ function updateRaids(state: GameState): GameState {
     if (raid.response === "command") return state;
     if (state.tick < raid.fightStart + RAID_RESPONSE.fightTicks) return state;
     const defense = defenseStrength(state);
-    if (defense >= raid.strength) return raidWon(state, raid, Math.min(state.soldiers, Math.floor(raid.strength / 3)), 0, true);
+    if (defense >= raid.strength * (raid.kingdom ? foeArms(state) : 1)) return slew(raidWon(state, raid, Math.min(state.soldiers, Math.floor(raid.strength / 3)), 0, true), raid.strength * 0.45);
     // The line broke: the mercenaries run for it too.
-    return raidLost({ ...state, mercs: null }, raid, Math.min(state.soldiers, raid.strength), 0, true);
+    return slew(raidLost({ ...state, mercs: null }, raid, Math.min(state.soldiers, raid.strength), 0, true), raid.strength * 0.15);
   }
 
   if (!raid && state.tick >= state.nextRaidTick && quietEnough(state) && !firstStoneAge(state)) {
@@ -9580,7 +9640,10 @@ function step(state: GameState, action: Action): GameState {
         riders: ridersOf(state) - riders,
         mercs: state.mercs && result.won ? { ...state.mercs, count: Math.max(0, mercsOf(state) - mercs) } : state.mercs && a.mode === "conquer" ? null : state.mercs,
       };
-      const fought = a.mode === "raid" ? raidKingdom(done, a.kingdom, { won: result.won, fell }) : conquer(done, a.kingdom, { won: result.won, fell });
+      // Each of their figures stands for this many of them.
+      const men = a.mode === "raid" ? kingdomRaidDefense(state, a.kingdom) : kingdomDefense(state, a.kingdom);
+      const slain = result.theirsFell * (men / Math.max(1, setup.theirs.filter((p) => !FIGHTERS[p.kind].still).length));
+      const fought = a.mode === "raid" ? raidKingdom(done, a.kingdom, { won: result.won, fell, slain }) : conquer(done, a.kingdom, { won: result.won, fell, slain });
       const after = result.won ? takePrisoners(fought, caughtIn(result, scale), a.kingdom, kingdomName(state, a.kingdom)) : fought;
       const paid = captainSpoils(after, result, setup);
       return breakPeace({ ...paid, log: [`You led the attack${result.fell.chief ? "; the chief was wounded, but will mend" : ""}.`, ...paid.log].slice(0, 30) }, a.kingdom);
@@ -10017,9 +10080,12 @@ function step(state: GameState, action: Action): GameState {
       }
       const each = raid.strength / Math.max(1, setup.theirs.length);
       return withMeters(
-        result.won
-          ? captainSpoils(raidWon(after, raid, losses, spears, false, `You led the fight. ${hurt}`, caughtIn(result, each)), result, setup)
-          : raidLost(after, raid, losses, spears, false, `You led the fight, but the line broke. ${hurt}`),
+        slew(
+          result.won
+            ? captainSpoils(raidWon(after, raid, losses, spears, false, `You led the fight. ${hurt}`, caughtIn(result, each)), result, setup)
+            : raidLost(after, raid, losses, spears, false, `You led the fight, but the line broke. ${hurt}`),
+          result.theirsFell * each,
+        ),
       );
     }
 
@@ -10262,9 +10328,14 @@ function step(state: GameState, action: Action): GameState {
       if (fundError(state)) return state;
       const r = state.realms!;
       const paid = { ...state, resources: spend(state.resources, fundCost(state)) };
-      const work = r.work + REALMS.fund.ticks;
-      if (work >= ageNeed(r.age)) return withMeters(newAge(paid));
+      const work = r.work + fundTicks(state);
+      if (work >= ageNeed(r.age, state)) return withMeters(newAge(paid));
       return { ...paid, realms: { ...r, work }, log: [`The armourers have the coin they asked for: ${weaponAgeName(r.age + 1)} come sooner.`, ...state.log].slice(0, 30) };
+    }
+
+    case "rushArmourers": {
+      if (rushError(state)) return state;
+      return withMeters(newAge({ ...state, resources: spend(state.resources, rushCost(state)) }));
     }
 
     case "seeAge":
