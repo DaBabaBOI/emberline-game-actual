@@ -15,6 +15,7 @@ export const UPDATES: Update[] = [
       "General mode's ending screen now shows only your achievements: wars won, battles won, enemies killed and enemy ships sunk.",
       "What you unlock now fights on the battlefield. Your archers become crossbowmen (the first weapon age, or the armoury's crossbows) and then musketeers (gunpowder, or the age of muskets), firing musket balls. Siege engines you bought stand on the field when you attack, as trebuchets and later cannon, and lob stones and balls that hurt everyone near where they land. From the age of bombards (and with gunpowder) field guns go with your army everywhere.",
       "The enemy carries their weapon age into battle too: crossbowmen and musketeers, trebuchets and cannon behind their walls, and guns brought ashore once they have muskets.",
+      "You command your own ships now. Before a landing, each round shows what their admiral is doing (forming a line, turning to ram, closing to board, surrounding you, a feigned retreat, fire ships, falling back under their fort, running for home), and you give your fleet its order: broadsides, close and board, ram, stand off, keep formation, or break off. Every move has an answer, each order says what it is good against, and each round tells you what happened and how many ships each side lost. Fog hides their move. Ships you board and take sail home with you. Or let the captains fight it.",
     ],
   },
   {

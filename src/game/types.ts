@@ -484,7 +484,15 @@ export interface GameState {
   // Our army sailing against a people (a raid or a conquest), fought out on
   // their island; the game waits until it's done.
   // `sea`: how the fight at sea went before the landing (General mode).
-  assault?: { kingdom: KingdomId; mode: "raid" | "conquer"; tick: number; sea?: SeaFight } | null;
+  // (seaPlay: the sea battle before the landing, while we command it: its
+  // seed, what it is fought with, and our orders so far.)
+  assault?: {
+    kingdom: KingdomId;
+    mode: "raid" | "conquer";
+    tick: number;
+    sea?: SeaFight;
+    seaPlay?: { seed: number; input: import("./engine").SeaInput; orders: import("./sea").SeaOrder[] };
+  } | null;
   // The port we opened last (for the camera shot of the ship docking).
   portOpened?: { kingdom: KingdomId; tick: number } | null;
   // An endless world (world.ts): its seed and the chunks made so far. Missing
@@ -753,4 +761,4 @@ export interface GameState {
 // A fight at sea before a landing: our warships against theirs (`ours` and
 // `theirs` ships), theirs `sunk`, ours `lost`, how much our ships weakened
 // their defenders (`shell`, 0-1) and what share of our landing force drowned.
-export type SeaFight = { ours: number; theirs: number; sunk: number; lost: number; shell: number; drowned: number; battle?: import("./sea").SeaBattle };
+export type SeaFight = { ours: number; theirs: number; sunk: number; lost: number; shell: number; drowned: number; battle?: import("./sea").SeaBattle; commanded?: boolean };

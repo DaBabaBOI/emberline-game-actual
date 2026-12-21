@@ -3,14 +3,62 @@
 // fleet, the weather changes how ships move and shoot, their admiral picks a
 // new tactic every round (and rarely the same one twice), and something may
 // happen partway through. The rounds are kept so the fight can be watched.
+//
+// Each round we see their move (not in fog) and answer it with an order of
+// our own (SEA_ORDERS): the player gives it when commanding the fleet
+// (`command`: the battle stops at the first round with no order yet, and
+// says what they are doing), else our captains choose (captainOrder). Every
+// move has an answer: stand off from rams, boarders and fire ships, keep
+// formation against a feint or being surrounded, ram through a ring, board a
+// beaten fleet before it gets away. Run again with the same seed and the
+// same orders, it plays out the same way.
 
 export type FleetKind = "light" | "heavy" | "fire" | "mixed";
 export type SeaWeather = "calm" | "windUs" | "windThem" | "storm" | "fog";
 export type SeaTactic = "line" | "ram" | "board" | "encircle" | "feint" | "trap" | "fire" | "shore" | "flee" | "chase" | "unopposed";
 export type SeaEvent = "reinforce" | "fortUs" | "fortThem" | "squall" | "reef";
+// Our answer each round.
+export type SeaOrder = "broadside" | "close" | "ram" | "range" | "tight" | "retreat";
+
+export const SEA_ORDERS: Record<SeaOrder, { name: string; hint: string }> = {
+  broadside: { name: "Broadsides", hint: "Line up and trade fire. Steady against a line of battle." },
+  close: { name: "Close and board", hint: "Grapple and take their ships. Best on a beaten or fleeing fleet; fire ships and heavy ships make it costly." },
+  ram: { name: "Ram them", hint: "Drive into them: hits hard and breaks out of a ring. Needs wind; deadly in a storm." },
+  range: { name: "Stand off", hint: "Keep out of reach and fire from afar: both sides hit less. Beats rams, boarders, fire ships and their fort's guns." },
+  tight: { name: "Keep formation", hint: "Close ranks and don't chase: spoils a feint and being surrounded." },
+  retreat: { name: "Break off", hint: "Run for the open sea and save the ships left. The landing boats are left unguarded." },
+};
+// What their admiral is doing this round, as it looks from our decks.
+export const SEA_MOVES: Record<SeaTactic, string> = {
+  line: "They form a line of battle.",
+  ram: "Their heavy bows are turning to ram us.",
+  board: "They are closing in to board.",
+  encircle: "They spread out to surround us.",
+  feint: "They turn away as if to run...",
+  trap: "They wheel round.",
+  fire: "They are lighting fire ships upwind of us.",
+  shore: "They pull back under their coastal fort's guns.",
+  flee: "They are running for home.",
+  chase: "Their fleet is gone.",
+  unopposed: "They fall on our boats.",
+};
+// The best answer to each of their moves (what our captains pick, mostly).
+export const SEA_ANSWER: Partial<Record<SeaTactic, SeaOrder>> = {
+  line: "broadside",
+  ram: "range",
+  board: "range",
+  encircle: "ram",
+  feint: "tight",
+  trap: "tight",
+  fire: "range",
+  shore: "range",
+  flee: "close",
+};
 
 export type SeaRound = {
   tactic: SeaTactic;
+  // Our order that round (none: our captains had no say, as a squall).
+  order?: SeaOrder;
   text: string;
   // Ships left on each side after the round, and how many burned or were taken.
   ours: number;
@@ -29,8 +77,10 @@ export type SeaBattle = {
   theirs: number;
   sunk: number;
   lost: number;
-  // Our ships they boarded and took.
+  // Our ships they boarded and took; ours afloat at the end (with any of
+  // theirs we took).
   taken: number;
+  left?: number;
   // How the sea is held at the end (0: theirs, 1: ours).
   edge: number;
   // Share of our landing force drowned (their fire on our boats), and share
@@ -39,6 +89,9 @@ export type SeaBattle = {
   transports: number;
   // How much our guns weakened their defenders from the bay (our landings).
   shell: number;
+  // Commanding: the battle waits for our order for the next round (their
+  // move as we see it, hidden in fog), with the ships left so far.
+  pending?: { round: number; tactic: SeaTactic; hidden: boolean; ours: number; theirs: number; of: number; news?: string };
 };
 
 export const FLEETS: Record<FleetKind, { name: string; ships: string; size: number; guns: number; hull: number; ram: number; board: number; fire: number; speed: number }> = {
@@ -78,6 +131,10 @@ export function seaBattle(o: {
   fortUs: number;
   enemy: string;
   ship: string;
+  // Our orders, round by round; `command`: wait for the player's order
+  // where there is none yet (else our captains choose).
+  orders?: SeaOrder[];
+  command?: boolean;
 }): SeaBattle {
   const F = FLEETS[o.kind];
   const W = SEA_WEATHER[o.weather];
@@ -180,6 +237,18 @@ export function seaBattle(o: {
       tactic = best;
     }
     last = tactic;
+    // Our answer: given, or wait for it, or our captains' choice.
+    const hidden = o.weather === "fog" && tactic !== "flee" && tactic !== "trap";
+    let order: SeaOrder | undefined = o.orders?.[i];
+    if (!order && o.command)
+      return { kind: o.kind, weather: o.weather, rounds, ours: o.ours, theirs: n(started), sunk: Math.max(0, n(started) - n(theirs)), lost: Math.max(0, o.ours - n(ours)), taken: n(taken), edge: 0, drowned: 0, transports: 0, shell: 0, pending: { round: i, tactic, hidden, ours: n(ours), theirs: n(theirs), of: W.rounds, ...(notes.length ? { news: notes.join(" ") } : {}) } };
+    if (!order) order = captainOrder(tactic, o.weather, o.kind, hidden, r);
+    if (order === "retreat") {
+      rounds.push({ tactic, order, text: `${notes.length ? `${notes.join(" ")} ` : ""}We break off and run for the open sea, leaving the landing boats unguarded.`, ours: n(ours), theirs: n(theirs), ourFlee: true, event });
+      if (o.coast === "theirs") drown += theirs * F.guns * FIRE * W.guns * 1.5 * 0.035;
+      ourFled = true;
+      break;
+    }
 
     // Fire this round, before the tactic changes it.
     const wind = (side: "us" | "them") => (o.weather === "windUs" ? (side === "us" ? 1.25 : 0.9) : o.weather === "windThem" ? (side === "them" ? 1.25 : 0.9) : 1);
@@ -241,26 +310,98 @@ export function seaBattle(o: {
         text = `Beaten, the rest of their fleet runs for home.`;
         break;
     }
-    // Forts that joined fire too.
+    // Our answer.
+    let said = "";
+    let captured = 0;
+    let shield = 1;
+    switch (order) {
+      case "broadside":
+        if (tactic === "line" || tactic === "shore") ourHits *= 1.15;
+        said = tactic === "line" ? "We match their line, gun for gun." : "We hold our line and fire broadsides.";
+        break;
+      case "close": {
+        if (tactic === "feint") {
+          said = "We chase them hard to board...";
+          break;
+        }
+        ourHits *= 0.7;
+        theirHits *= tactic === "board" ? 1 : 1.1;
+        const grip = (o.weather === "fog" ? 1.3 : o.weather === "storm" ? 0.5 : 1) * (o.kind === "light" ? 1.2 : o.kind === "heavy" ? 0.6 : 1) * (tactic === "flee" ? 1.6 : tactic === "line" ? 0.9 : 1);
+        captured = Math.min(theirs, ours * FIRE * 2.6 * o.ourGuns * grip * (0.8 + r() * 0.4));
+        if (tactic === "fire") burned *= 1.4;
+        if (tactic === "flee") theirHits *= 1.4;
+        said = tactic === "fire" ? "We close to board, straight into their fire ships." : tactic === "flee" ? "We run them down and board them before they get away." : "We close in and board them.";
+        break;
+      }
+      case "ram":
+        if (o.weather === "calm") {
+          ourHits *= 0.8;
+          said = "We try to ram, but there is no wind to drive us.";
+          break;
+        }
+        ourHits *= 1.45 * (o.weather === "storm" ? 1.2 : 1) * (o.weather === "windUs" ? 1.2 : 1) * (o.kind === "heavy" ? 0.85 : o.kind === "light" ? 1.2 : 1);
+        theirHits *= 1.15;
+        if (tactic === "encircle") {
+          ourHits *= 1.25;
+          theirHits *= 0.8;
+        }
+        said = tactic === "encircle" ? "We ram straight through their ring." : "We drive our bows into them.";
+        break;
+      case "range":
+        ourHits *= 0.6;
+        theirHits *= 0.5;
+        // Out of reach: no rams or grapples land, and the fire ships drift past.
+        if (tactic === "ram") theirHits /= 1.45;
+        if (tactic === "board") {
+          board = 0;
+          theirHits /= 0.55;
+          theirHits *= 0.5;
+        }
+        if (tactic === "fire") burned *= 0.3;
+        shield = 0.5;
+        said = tactic === "ram" || tactic === "board" ? "We keep out of reach: their ships find nothing to hit." : tactic === "fire" ? "We stand off, and the fire ships drift past." : tactic === "shore" ? "We stay out of their fort's reach." : "We stand off and fire from afar.";
+        break;
+      case "tight":
+        ourHits *= 0.85;
+        theirHits *= 0.8;
+        if (tactic === "encircle") theirHits *= 0.75;
+        if (tactic === "board") board *= 0.7;
+        if (tactic === "feint") {
+          trap = false;
+          ourHits = ourHits / 0.35;
+        }
+        said = tactic === "feint" ? "We don't take the bait and keep formation." : tactic === "encircle" ? "We close ranks, bow to stern, and they cannot get round us." : "We close ranks and hold formation.";
+        break;
+    }
+    // Chasing a feint (anything but keeping formation) springs their trap next round.
+    // Forts that joined fire too (out of their reach when we stand off).
     const fortGuns = 1 + 0.25 * Math.max(o.fortThem, o.fortUs);
-    if (underFort || fortFor === "them") theirHits += fortGuns * FIRE * 3;
+    if (underFort || fortFor === "them") theirHits += fortGuns * FIRE * 3 * (order === "range" ? 0.2 : 1);
     if (fortFor === "us") ourHits += fortGuns * FIRE * 3;
     // The fire splits between warships and the boats they carry or guard.
     const atBoats = o.coast === "theirs" ? (odds < 1 ? 0.3 : 0.15) + (o.kind === "light" ? 0.15 : 0) : 0;
     const atTheirBoats = o.coast === "ours" ? (tactic === "flee" ? 0.6 : 0.3) : 0;
-    drown += theirHits * atBoats * 0.035;
+    drown += theirHits * atBoats * 0.035 * shield;
     transports += ourHits * atTheirBoats * 0.05;
     if (o.weather === "storm" && r() < 0.35) theirs = Math.max(0, theirs - 0.5);
+    const before = { ours, theirs };
     ours = Math.max(0, ours - (theirHits * (1 - atBoats)) / 1 - burned - board);
-    theirs = Math.max(0, theirs - (ourHits * (1 - atTheirBoats)) / F.hull);
+    theirs = Math.max(0, theirs - (ourHits * (1 - atTheirBoats)) / F.hull - captured);
     taken += board;
     theirs += board * 0.6;
+    // Ships we board and take fight for us (some too battered to sail).
+    ours += captured * 0.5;
     if (board >= 0.5) text += ` They take ${n(board) === 1 ? "one of our ships" : `${n(board)} of our ships`}.`;
     if (burned >= 0.5) text += ` ${n(burned) === 1 ? "One of ours burns" : `${n(burned)} of ours burn`} to the waterline.`;
-    rounds.push({ tactic, text: [...notes, text].join(" "), ours: n(ours), theirs: n(theirs), event });
+    if (captured >= 0.5) said += ` We take ${n(captured) === 1 ? "one of their ships" : `${n(captured)} of their ships`}.`;
+    const lostNow = Math.max(0, n(before.ours) - n(ours));
+    const sankNow = Math.max(0, n(before.theirs) - n(theirs));
+    const tally = ` (They lost ${sankNow}, we lost ${lostNow}.)`;
+    rounds.push({ tactic, order, text: [...notes, text, said].filter(Boolean).join(" ") + tally, ours: n(ours), theirs: n(theirs), event });
     if (tactic === "flee") break;
-    // Our captains break off rather than lose every ship.
-    if (ours >= 0.5 && ours < o.ours * 0.4 && theirs * F.guns > ours * o.ourGuns * 1.2) {
+    // Our captains break off rather than lose every ship (when commanding,
+    // that is the player's call).
+    if (!o.command && !o.orders?.length && ours >= 0.5 && ours < o.ours * 0.4 && theirs * F.guns > ours * o.ourGuns * 1.2) {
       rounds.push({ tactic: "flee", text: `Badly outgunned, our last ships break off and run for the open sea, leaving the landing boats unguarded.`, ours: n(ours), theirs: n(theirs), ourFlee: true });
       if (o.coast === "theirs") drown += theirs * F.guns * FIRE * W.guns * 1.5 * 0.035;
       ourFled = true;
@@ -292,9 +433,18 @@ export function seaBattle(o: {
     sunk,
     lost: Math.max(0, lost),
     taken: n(taken),
+    left: oursLeft,
     edge,
     drowned: Math.round(Math.min(0.32, drown) * 100) / 100,
     transports: Math.min(0.6, transports),
     shell: Math.round(shell * 100) / 100,
   };
+}
+
+// What our captains do when nobody gives the order: usually the right answer
+// to what they see (and a plain broadside when fog hides it), sometimes not.
+export function captainOrder(tactic: SeaTactic, weather: SeaWeather, kind: FleetKind, hidden: boolean, rand: () => number): SeaOrder {
+  const best = hidden ? "broadside" : (SEA_ANSWER[tactic] ?? "broadside");
+  const pick = best === "ram" && weather === "calm" ? "tight" : best === "close" && kind === "heavy" ? "broadside" : best;
+  return rand() < 0.55 ? pick : "broadside";
 }

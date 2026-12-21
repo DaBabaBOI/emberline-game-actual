@@ -163,7 +163,7 @@ import { cureHint, diseaseName, isCalm, maybeOutbreak, sickShare, stepDisease } 
 import { hexDistance } from "./hex";
 import { generateMap, ISLANDS, isLand, revealAround, riverPath, terrainHeight } from "./map";
 import { mulberry32 } from "./noise";
-import { FLEETS, SEA_WEATHER, seaBattle, type FleetKind, type SeaBattle, type SeaWeather } from "./sea";
+import { FLEETS, SEA_WEATHER, seaBattle, type FleetKind, type SeaBattle, type SeaOrder, type SeaWeather } from "./sea";
 import { COUNCIL, LAWS, leanOn } from "./council";
 import { ECONOMY, FORTUNES, INCOME, LEVELS, economyEffects, economyMood, hasEconomy, incomeOf, levelFor, startingLuck, unpaid, wageBill } from "./economy";
 import { FIGHTERS, MAX_FIGHTERS, counterPlan, defenderLineup, enemyEngines, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type Arms, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
@@ -274,6 +274,8 @@ export type Action =
   // The weapon ages: pay the armourers to hurry the next one; the new age's card is read.
   | { type: "fundArmourers" }
   | { type: "rushArmourers" }
+  | { type: "seaOrder"; order: SeaOrder }
+  | { type: "seaAuto" }
   | { type: "seeAge" }
   // Leader mode: send a villager to work at a building; strike a raider.
   | { type: "leaderAssign"; tileId: number; who: string }
@@ -3408,7 +3410,10 @@ export function kingdomFleet(state: GameState, id: KingdomId) {
 
 // Our warships against theirs, fought out in rounds (sea.ts). `coast`: near
 // their shore (our landing) or ours (their invasion).
-export function seaFight(state: GameState, id: KingdomId, rand: () => number, coast: "theirs" | "ours" = "theirs"): SeaFight & { edge: number; transports: number } {
+// What a sea battle is fought with (all but the dice): our ships and theirs,
+// their kind of fleet, the weather, help that may come, the forts.
+export type SeaInput = Omit<Parameters<typeof seaBattle>[0], "rand" | "orders" | "command">;
+export function seaInput(state: GameState, id: KingdomId, rand: () => number, coast: "theirs" | "ours" = "theirs"): SeaInput {
   const ours = warshipsOf(state);
   const theirs = kingdomFleet(state, id);
   const kind = fleetKind(state, id);
@@ -3416,12 +3421,11 @@ export function seaFight(state: GameState, id: KingdomId, rand: () => number, co
   const weather: SeaWeather = roll < 0.3 ? "calm" : roll < 0.45 ? "windUs" : roll < 0.6 ? "windThem" : roll < 0.8 ? "fog" : "storm";
   const ally = pactOf(state, id);
   const counts = countBuildings(state);
-  const battle: SeaBattle = seaBattle({
+  return {
     ours,
     theirs,
     kind,
     weather,
-    rand,
     ourGuns: (navyFactor(state) > 1 ? NAVAL.doctrine : 1) / (NAVAL.guns[state.difficulty] ?? 1),
     coast,
     help: ally ? Math.round(kingdomFleet(state, ally) / 2) : Math.round(theirs * 0.4),
@@ -3430,9 +3434,34 @@ export function seaFight(state: GameState, id: KingdomId, rand: () => number, co
     fortUs: coast === "ours" && ((counts.castle ?? 0) > 0 || (counts.walls ?? 0) > 0) ? 1 + Math.floor(state.era / 2) : 0,
     enemy: capital(kingdomName(state, id)),
     ship: warshipName(state).toLowerCase(),
-  });
-  if (!ours && !theirs) return { ours, theirs, sunk: 0, lost: 0, shell: 0, drowned: 0, edge: 0, transports: 0 };
-  return { ours, theirs: battle.theirs, sunk: battle.sunk, lost: battle.lost, shell: battle.shell, drowned: battle.drowned, edge: battle.edge, transports: battle.transports, battle };
+  };
+}
+const fightOf = (input: SeaInput, battle: SeaBattle): SeaFight & { edge: number; transports: number } =>
+  !input.ours && !input.theirs
+    ? { ours: 0, theirs: 0, sunk: 0, lost: 0, shell: 0, drowned: 0, edge: 0, transports: 0 }
+    : { ours: input.ours, theirs: battle.theirs, sunk: battle.sunk, lost: battle.lost, shell: battle.shell, drowned: battle.drowned, edge: battle.edge, transports: battle.transports, battle };
+// Fought by our captains, start to end.
+export function seaFight(state: GameState, id: KingdomId, rand: () => number, coast: "theirs" | "ours" = "theirs"): SeaFight & { edge: number; transports: number } {
+  const input = seaInput(state, id, rand, coast);
+  return fightOf(input, seaBattle({ ...input, rand }));
+}
+// Our landing's sea battle, commanded round by round (assault.seaPlay):
+// replayed from its seed with the orders given so far.
+export function seaPlayed(play: { seed: number; input: SeaInput; orders: SeaOrder[] }, command = true) {
+  return seaBattle({ ...play.input, rand: mulberry32(play.seed), orders: play.orders, command });
+}
+// The sea battle is over: ships lost and sunk, and the landing goes ahead.
+function seaSettled(state: GameState, input: SeaInput, battle: SeaBattle): GameState {
+  const a = state.assault;
+  if (!a) return state;
+  const fought = fightOf(input, battle);
+  // (Ships we boarded and took sail home with us.)
+  const at = sinkTheirs({ ...state, warships: Math.max(0, warshipsOf(state) - input.ours + (battle.left ?? input.ours - fought.lost)) }, a.kingdom, fought.sunk);
+  return {
+    ...at,
+    assault: { ...a, seaPlay: undefined, sea: { ours: fought.ours, theirs: fought.theirs, sunk: fought.sunk, lost: fought.lost, shell: fought.shell, drowned: fought.drowned, battle: fought.battle, commanded: true } },
+    log: [seaFightNews(state, a.kingdom, fought), ...state.log].slice(0, 30),
+  };
 }
 
 // Their ships that went down: they take a while to rebuild.
@@ -9555,7 +9584,14 @@ function step(state: GameState, action: Action): GameState {
     case "assault": {
       const error = action.mode === "raid" ? kingdomRaidError(state, action.kingdom) : conquestError(state, action.kingdom);
       if (error || state.mp) return state;
-      // General mode: first our fleet meets theirs at sea.
+      // General mode: first our fleet meets theirs at sea. With ships on
+      // both sides, the player commands ours, a round at a time.
+      if (state.mode === "general") {
+        const seed = state.seed + state.tick * 89;
+        const input = seaInput(state, action.kingdom, mulberry32(seed));
+        if (input.ours > 0 && input.theirs > 0)
+          return { ...state, assault: { kingdom: action.kingdom, mode: action.mode, tick: state.tick, seaPlay: { seed: seed + 1, input, orders: [] } } };
+      }
       const sea = state.mode === "general" ? seaFight(state, action.kingdom, mulberry32(state.seed + state.tick * 89)) : null;
       const fought = sea && (sea.ours || sea.theirs) ? sea : null;
       const at = fought ? sinkTheirs({ ...state, warships: warshipsOf(state) - fought.lost }, action.kingdom, fought.sunk) : state;
@@ -9655,14 +9691,35 @@ function step(state: GameState, action: Action): GameState {
       });
     }
 
-    case "assaultCancel":
-      return state.assault ? { ...state, assault: null, log: ["We called the attack off.", ...state.log].slice(0, 30) } : state;
+    case "seaOrder":
+    case "seaAuto": {
+      const a = state.assault;
+      const play = a?.seaPlay;
+      if (!a || !play) return state;
+      if (action.type === "seaAuto") {
+        const done = seaPlayed(play, false);
+        return seaSettled(state, play.input, done);
+      }
+      const next = { ...play, orders: [...play.orders, action.order] };
+      const battle = seaPlayed(next);
+      return battle.pending ? { ...state, assault: { ...a, seaPlay: next } } : seaSettled(state, play.input, battle);
+    }
+
+    case "assaultCancel": {
+      // Called off at sea: what was fought so far counts (we break off).
+      const play = state.assault?.seaPlay;
+      const settled = play && play.orders.length ? seaSettled(state, play.input, seaPlayed({ ...play, orders: [...play.orders, "retreat"] }, false)) : state;
+      return state.assault ? { ...settled, assault: null, log: ["We called the attack off.", ...settled.log].slice(0, 30) } : state;
+    }
 
     case "assaultAuto": {
-      // Leave it to the warriors after all: the dice decide, as before.
-      const a = state.assault;
+      // Leave it to the warriors after all: the dice decide, as before (any
+      // sea battle still going is left to our captains).
+      const play = state.assault?.seaPlay;
+      const sailed = play ? seaSettled(state, play.input, seaPlayed(play, false)) : state;
+      const a = sailed.assault;
       if (!a) return state;
-      const done = { ...state, assault: null };
+      const done = { ...sailed, assault: null };
       return breakPeace(a.mode === "raid" ? raidKingdom(done, a.kingdom) : conquer(done, a.kingdom), a.kingdom);
     }
 

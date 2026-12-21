@@ -2,10 +2,13 @@
 
 // The sea battle before a landing (General mode), played round by round:
 // where the fleets are, what their admiral tries, the weather, and what
-// happens partway. Skippable; the outcome is already decided (sea.ts).
+// happens partway. Commanded (SeaCommand), you see their move each round and
+// give your fleet its order; otherwise (their invasions) it plays out as our
+// captains fought it, and can be skipped (sea.ts).
 
 import { useEffect, useMemo, useState } from "react";
-import { FLEETS, SEA_WEATHER, type SeaBattle, type SeaRound } from "@/game/sea";
+import { FLEETS, SEA_MOVES, SEA_ORDERS, SEA_WEATHER, type SeaBattle, type SeaOrder, type SeaRound } from "@/game/sea";
+import { seaPlayed, type SeaInput } from "@/game/engine";
 
 const W = 640;
 const H = 300;
@@ -82,32 +85,13 @@ function Ship({ spot, ours, i, heavy }: { spot: Spot; ours: boolean; i: number; 
   );
 }
 
-export function SeaBattleScene({ battle, title, onDone }: { battle: SeaBattle; title: string; onDone: () => void }) {
-  const [step, setStep] = useState(-1);
-  const rounds = battle.rounds;
-  const done = step >= rounds.length;
-  useEffect(() => {
-    if (done) return;
-    const t = setTimeout(() => setStep((s) => s + 1), step < 0 ? 2200 : ROUND_MS);
-    return () => clearTimeout(t);
-  }, [step, done]);
-  const round = step >= 0 && step < rounds.length ? rounds[step] : step >= rounds.length ? rounds[rounds.length - 1] : null;
-  const places = useMemo(() => placesFor(round, { ours: battle.ours, theirs: battle.theirs }), [round, battle, rounds]);
-  const weather = SEA_WEATHER[battle.weather];
-  const fleet = FLEETS[battle.kind];
+// The sea, the fleets where they stand this round, gun smoke, fire ships,
+// their coast and fort, and the weather.
+function SeaPicture({ battle, round, step, counts }: { battle: Pick<SeaBattle, "kind" | "weather" | "ours" | "theirs">; round: SeaRound | null; step: number; counts?: { ours: number; theirs: number } }) {
+  const places = useMemo(() => placesFor(round, counts ?? { ours: battle.ours, theirs: battle.theirs }), [round, battle, counts]);
   const firing = round && !["flee", "chase", "feint"].includes(round.tactic);
   const fort = round?.event === "fortUs" || round?.event === "fortThem" || round?.tactic === "shore";
-  const won = battle.edge > 0.5;
   return (
-    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-3" data-testid="sea-battle">
-      <div className="pixel-panel-dark font-pixel w-full max-w-[700px] p-3 text-white">
-        <div className="flex items-center justify-between gap-2">
-          <span className="text-base font-semibold md:text-lg">{title}</span>
-          <span className="bg-sky-900 px-1.5 text-[11px]">{weather.name}</span>
-        </div>
-        <p className="mb-1 text-xs text-white/75">
-          Their fleet: {fleet.name}. {weather.text}
-        </p>
         <svg viewBox={`0 0 ${W} ${H}`} className="w-full border-2 border-[#140e0a]" role="img" aria-label="The sea battle">
           <defs>
             <linearGradient id="sea-g" x1="0" y1="0" x2="0" y2="1">
@@ -162,12 +146,40 @@ export function SeaBattleScene({ battle, title, onDone }: { battle: SeaBattle; t
             </g>
           )}
           <text x="12" y={H - 10} fontSize="13" fill="#bfdbfe">
-            Ours: {round ? round.ours : battle.ours}
+            Ours: {counts ? counts.ours : round ? round.ours : battle.ours}
           </text>
           <text x={W - 140} y={H - 10} fontSize="13" fill="#fecaca">
-            Theirs: {round ? round.theirs : battle.theirs}
+            Theirs: {counts ? counts.theirs : round ? round.theirs : battle.theirs}
           </text>
         </svg>
+  );
+}
+
+export function SeaBattleScene({ battle, title, onDone, startDone = false }: { battle: SeaBattle; title: string; onDone: () => void; startDone?: boolean }) {
+  // (Commanded, it was watched round by round already: straight to the end.)
+  const [step, setStep] = useState(startDone ? battle.rounds.length : -1);
+  const rounds = battle.rounds;
+  const done = step >= rounds.length;
+  useEffect(() => {
+    if (done) return;
+    const t = setTimeout(() => setStep((s) => s + 1), step < 0 ? 2200 : ROUND_MS);
+    return () => clearTimeout(t);
+  }, [step, done]);
+  const round = step >= 0 && step < rounds.length ? rounds[step] : step >= rounds.length ? rounds[rounds.length - 1] : null;
+  const weather = SEA_WEATHER[battle.weather];
+  const fleet = FLEETS[battle.kind];
+  const won = battle.edge > 0.5;
+  return (
+    <div className="absolute inset-0 z-40 flex items-center justify-center bg-black/80 p-3" data-testid="sea-battle">
+      <div className="pixel-panel-dark font-pixel w-full max-w-[700px] p-3 text-white">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-base font-semibold md:text-lg">{title}</span>
+          <span className="bg-sky-900 px-1.5 text-[11px]">{weather.name}</span>
+        </div>
+        <p className="mb-1 text-xs text-white/75">
+          Their fleet: {fleet.name}. {weather.text}
+        </p>
+        <SeaPicture battle={battle} round={round} step={step} />
         <p className="mt-2 min-h-[3em] text-sm" data-testid="sea-round">
           {step < 0
             ? `${battle.ours ? `Our ${battle.ours} warships sail out to meet` : "No warships of ours to meet"} ${battle.theirs} ships.`
@@ -190,6 +202,92 @@ export function SeaBattleScene({ battle, title, onDone }: { battle: SeaBattle; t
               On to the landing
             </button>
           )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// Commanding our fleet: each round, their move (unless fog hides it) and our
+// answer, until one side is beaten, runs, or the rounds are over.
+export function SeaCommand({
+  play,
+  title,
+  onOrder,
+  onAuto,
+}: {
+  play: { seed: number; input: SeaInput; orders: SeaOrder[] };
+  title: string;
+  onOrder: (order: SeaOrder) => void;
+  onAuto: () => void;
+}) {
+  const battle = useMemo(() => seaPlayed(play), [play]);
+  const [help, setHelp] = useState(play.orders.length === 0);
+  const p = battle.pending;
+  const last = battle.rounds.length ? battle.rounds[battle.rounds.length - 1] : null;
+  const weather = SEA_WEATHER[battle.weather];
+  const fleet = FLEETS[battle.kind];
+  if (!p) return null;
+  return (
+    <div className="absolute inset-0 z-40 flex items-center justify-center overflow-y-auto bg-black/80 p-3" data-testid="sea-command">
+      <div className="pixel-panel-dark font-pixel my-auto w-full max-w-[720px] p-3 text-white">
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-base font-semibold md:text-lg">{title}</span>
+          <span className="flex items-center gap-1.5 text-[11px]">
+            <span className="bg-sky-900 px-1.5">{weather.name}</span>
+            <span className="bg-[#4a3b2e] px-1.5">
+              Round {p.round + 1} of {p.of}
+            </span>
+          </span>
+        </div>
+        <p className="mb-1 text-xs text-white/75">
+          Their fleet: {fleet.name}. {weather.text}
+        </p>
+        {help && (
+          <p className="mb-1 border-l-2 border-amber-400 bg-black/30 px-2 py-1 text-[11px] text-amber-100" data-testid="sea-help">
+            You command the fleet. Each round, see what their admiral does and give your answer: every move has one. Win the sea and your guns weaken their
+            defenders before the landing; lose it and their ships fire on your landing boats, and some of your warriors drown.{" "}
+            <button type="button" className="underline" onClick={() => setHelp(false)}>
+              Got it
+            </button>
+          </p>
+        )}
+        <SeaPicture battle={battle} round={last} step={p.round} counts={{ ours: p.ours, theirs: p.theirs }} />
+        {last && (
+          <p className="mt-1 text-xs text-white/80" data-testid="sea-last">
+            Round {p.round}: {last.text}
+          </p>
+        )}
+        <p className="mt-1 text-sm" data-testid="sea-move">
+          {p.news && <span className="text-cyan-200">{p.news} </span>}
+          <span className="text-red-300">Their move: </span>
+          {p.hidden ? "In the fog you cannot make out what they are doing." : SEA_MOVES[p.tactic]}
+          <span className="text-white/60">
+            {" "}
+            Ships: ours {p.ours}, theirs {p.theirs}.
+          </span>
+        </p>
+        <div className="mt-2 grid gap-1.5 sm:grid-cols-3">
+          {(Object.keys(SEA_ORDERS) as SeaOrder[]).map((o) => (
+            <button
+              key={o}
+              type="button"
+              onClick={() => onOrder(o)}
+              className={`pixel-btn px-2 py-1 text-left text-xs ${o === "retreat" ? "bg-stone-700" : "bg-[#1e3a5f] hover:bg-[#28507f]"}`}
+              data-testid={`sea-order-${o}`}
+            >
+              <span className="block text-sm font-semibold">
+                {SEA_ORDERS[o].name}
+                {o === "ram" && battle.weather === "calm" ? " (no wind)" : ""}
+              </span>
+              <span className="block text-[10px] font-normal text-white/75">{SEA_ORDERS[o].hint}</span>
+            </button>
+          ))}
+        </div>
+        <div className="mt-2 flex justify-end">
+          <button type="button" className="pixel-btn bg-[#4a3b2e] px-2 py-1 text-xs" onClick={onAuto} data-testid="sea-auto">
+            Let the captains fight it
+          </button>
         </div>
       </div>
     </div>

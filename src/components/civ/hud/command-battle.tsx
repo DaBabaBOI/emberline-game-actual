@@ -8,7 +8,7 @@ import { useGame } from "@/components/civ/game-provider";
 import { Figures, type Agent } from "@/components/civ/world/figures";
 import { useHoldWorld } from "@/components/civ/cutscene/active";
 import { PixelIcon } from "@/components/civ/pixel-icon";
-import { SeaBattleScene } from "./sea-battle";
+import { SeaBattleScene, SeaCommand } from "./sea-battle";
 import { amountText, assaultRoster, assaultSetup, battleRoster, commandSetup, commanding, kingdomInfo, kingdomLoot, kingdomName, raidSpoils, seaFightNews } from "@/game/engine";
 import {
   BIOMES,
@@ -835,9 +835,19 @@ function BattleScreen() {
           <span className="absolute bottom-[16vh] right-3 text-[11px] text-white/70">Click or press a key to skip</span>
         </div>
       )}
-      {seaBattle && !seaSeen && (
+      {/* Our landing's sea battle, commanded round by round. */}
+      {assault?.seaPlay && (
+        <SeaCommand
+          play={assault.seaPlay}
+          title={`Sea battle off ${kingdomName(state, assault.kingdom).replace(/^the /, "")}`}
+          onOrder={(order) => dispatch({ type: "seaOrder", order })}
+          onAuto={() => dispatch({ type: "seaAuto" })}
+        />
+      )}
+      {seaBattle && !seaSeen && !assault?.seaPlay && (
         <SeaBattleScene
           battle={seaBattle}
+          startDone={!!assault?.sea?.commanded}
           title={assault ? `Sea battle off ${kingdomName(state, assault.kingdom).replace(/^the /, "")}` : raid?.kingdom ? `Sea battle: ${kingdomName(state, raid.kingdom).replace(/^the /, "")}'s fleet` : "Sea battle"}
           onDone={() => setSeaSeen(true)}
         />
