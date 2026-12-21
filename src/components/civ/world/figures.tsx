@@ -125,7 +125,8 @@ function workStroke(t: number, phase: number) {
   return { swing: LOW, hit: 1 - (p - 0.68) / 0.32 };
 }
 
-export type Weapon = "spear" | "club" | "sword" | "bow";
+// "gun": a crossbow-age musket, held level and fired like a bow is drawn.
+export type Weapon = "spear" | "club" | "sword" | "bow" | "gun";
 // A bow: half a hoop, its ends up and down and its belly forward.
 const BOW = (() => {
   const g = new TorusGeometry(0.12, 0.009, 4, 12, Math.PI);
@@ -143,7 +144,7 @@ function blow(u: number, weapon: Weapon) {
   const lerp = (a: number, b: number, k: number) => a + (b - a) * k;
   // A bow: raised straight out in front, held while the arrow is drawn and
   // loosed, then lowered.
-  if (weapon === "bow") {
+  if (weapon === "bow" || weapon === "gun") {
     if (u < 0.3) return { arm: lerp(-0.7, -1.55, smooth(u / 0.3)), angle: 0 };
     if (u < 0.75) return { arm: -1.55, angle: 0 };
     return { arm: lerp(-1.55, -0.7, smooth((u - 0.75) / 0.25)), angle: 0 };
@@ -332,6 +333,10 @@ export function Figures({
         } else if (weapon === "sword") {
           holdStick(local, hand, pose?.angle ?? -2.55, 0.2, 0.0);
           put(tool.current, i);
+        } else if (weapon === "gun") {
+          // Level, pointing ahead, the stock at the shoulder.
+          holdStick(local, hand, cheering ? cheering.angle : fighting ? -Math.PI / 2 : -2.5, 0.34, 0.1);
+          put(tool.current, i);
         } else if (weapon === "bow") {
           // Upright in the fist, its belly away from the archer.
           local.rotation.set(0, 0, 0);
@@ -490,6 +495,8 @@ export function Figures({
         <instancedMesh ref={tool} args={[undefined, undefined, max]} {...common}>
           {weapon === "bow" ? (
             <primitive object={BOW} attach="geometry" />
+          ) : weapon === "gun" ? (
+            <cylinderGeometry args={[0.011, 0.016, 0.34, 6]} />
           ) : weapon === "spear" ? (
             <cylinderGeometry args={[0.008, 0.008, 0.6, 5]} />
           ) : weapon === "sword" ? (
@@ -498,8 +505,8 @@ export function Figures({
             <cylinderGeometry args={[0.026, 0.012, 0.2, 6]} />
           )}
           <meshStandardMaterial
-            color={weapon === "spear" ? "#8a6a45" : weapon === "sword" ? "#c9ccd1" : weapon === "bow" ? "#6b3f1d" : "#7a5230"}
-            metalness={weapon === "sword" ? 0.7 : 0.1}
+            color={weapon === "spear" ? "#8a6a45" : weapon === "sword" ? "#c9ccd1" : weapon === "bow" ? "#6b3f1d" : weapon === "gun" ? "#3a3634" : "#7a5230"}
+            metalness={weapon === "sword" ? 0.7 : weapon === "gun" ? 0.5 : 0.1}
           />
         </instancedMesh>
       )}

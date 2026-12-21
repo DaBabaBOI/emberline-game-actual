@@ -52,7 +52,8 @@ export type FighterKind =
   | "bowman"
   | "horseman"
   | "palisade"
-  | "tower";
+  | "tower"
+  | "engine";
 export type Side = "us" | "them";
 export interface Placed {
   kind: FighterKind;
@@ -69,7 +70,7 @@ export interface Placed {
 // the chief 2.5, a torch-bearer 0.75 (fast, but they burn out quick).
 export const FIGHTERS: Record<
   FighterKind,
-  { hp: number; dmg: number; reach: number; speed: number; cooldown: number; radius: number; still?: boolean; range?: number; shot?: number; charge?: boolean }
+  { hp: number; dmg: number; reach: number; speed: number; cooldown: number; radius: number; still?: boolean; range?: number; shot?: number; charge?: boolean; siege?: boolean }
 > = {
   warrior: { hp: 30, dmg: 3, reach: 0.12, speed: 1.0, cooldown: 0.8, radius: 0.13 },
   spearman: { hp: 30, dmg: 4.2, reach: 0.38, speed: 0.9, cooldown: 0.8, radius: 0.13 },
@@ -84,7 +85,45 @@ export const FIGHTERS: Record<
   horseman: { hp: 45, dmg: 3.6, reach: 0.16, speed: 1.8, cooldown: 0.85, radius: 0.18, charge: true },
   palisade: { hp: 72, dmg: 0, reach: 0, speed: 0, cooldown: 1, radius: 0.2, still: true },
   tower: { hp: 90, dmg: 0, reach: 0, speed: 0, cooldown: 1.2, radius: 0.28, still: true, range: 3.4, shot: 2.4 },
+  // A siege engine (a trebuchet, later a cannon): stays where it is put,
+  // throws far and hard (walls too), slowly, and the stone or ball also
+  // hurts anyone close to where it lands (SPLASH).
+  engine: { hp: 60, dmg: 0, reach: 0, speed: 0, cooldown: 3.4, radius: 0.24, still: true, range: 5.6, shot: 7, siege: true },
 };
+
+// What a side's shooters and engines are armed with (General mode: the
+// weapon ages and studies; their side, their own ages). Bows are as above;
+// crossbows and muskets reach further and hit harder, but take longer to
+// load; cannon beat trebuchets.
+export type ShotArms = "bow" | "crossbow" | "musket";
+export type GunArms = "trebuchet" | "cannon";
+export interface Arms {
+  shot?: ShotArms;
+  guns?: GunArms;
+  // Engines hit this much harder (siege craft).
+  heavy?: number;
+}
+export const SHOT_ARMS: Record<ShotArms, { range: number; shot: number; cooldown: number }> = {
+  bow: { range: 1, shot: 1, cooldown: 1 },
+  crossbow: { range: 1.15, shot: 1.4, cooldown: 1.15 },
+  musket: { range: 1.3, shot: 2.2, cooldown: 1.7 },
+};
+export const GUN_ARMS: Record<GunArms, { range: number; shot: number; cooldown: number }> = {
+  trebuchet: { range: 1, shot: 1, cooldown: 1.2 },
+  cannon: { range: 1.1, shot: 1.35, cooldown: 1 },
+};
+// An engine's stone or ball hurts anyone within `r` of where it lands, this
+// share of the blow.
+export const SPLASH = { r: 0.38, share: 0.45 };
+// A fighter's stats with its side's arms.
+export function statsOf(setup: { arms?: { us?: Arms; them?: Arms } }, side: Side, kind: FighterKind) {
+  const spec = FIGHTERS[kind];
+  const arms = setup.arms?.[side];
+  if (!arms) return spec;
+  const k = shoots(kind) ? SHOT_ARMS[arms.shot ?? "bow"] : kind === "engine" ? GUN_ARMS[arms.guns ?? "trebuchet"] : null;
+  if (!k || !spec.range) return spec;
+  return { ...spec, range: spec.range * k.range, shot: (spec.shot ?? 0) * k.shot * (kind === "engine" ? (arms.heavy ?? 1) : 1), cooldown: spec.cooldown * k.cooldown };
+}
 
 // Fighters who keep their distance and shoot.
 export const shoots = (kind: FighterKind) => kind === "archer" || kind === "bowman";
@@ -150,6 +189,7 @@ export const STEADY: Record<FighterKind, number> = {
   horseman: 0.9,
   palisade: 0,
   tower: 0,
+  engine: 0,
 };
 const PLURAL: Record<FighterKind, string> = {
   warrior: "warriors",
@@ -165,6 +205,7 @@ const PLURAL: Record<FighterKind, string> = {
   horseman: "horsemen",
   palisade: "palisades",
   tower: "towers",
+  engine: "siege engines",
 };
 // Fighters sent somewhere fight anyone who comes this close on the way, and
 // once there, anyone this close to where they stand.
@@ -343,6 +384,9 @@ export interface BattleSetup {
   // A clever foe (General mode): they gang up on the wounded, shoot our
   // bowmen first, ride round for our archers and go for our chief.
   smart?: boolean;
+  // What each side's shooters and engines are armed with (else bows and
+  // trebuchets).
+  arms?: { us?: Arms; them?: Arms };
 }
 
 // The leader of theirs (see BattleSetup.captain): this much more life, from
@@ -436,6 +480,10 @@ export interface Arrow {
   miss: number;
   // Stopped by a rock on the way, here.
   stop?: { x: number; z: number };
+  // A musket ball or an engine's stone/ball (drawn as a ball, not an arrow);
+  // an engine's also hurts those close by (SPLASH).
+  ball?: boolean;
+  splash?: boolean;
 }
 
 // The player's orders, each from step `at` on (the engine replays them):
@@ -793,7 +841,8 @@ function nearestWithin(sim: BattleSim, f: Fighter, range: number) {
   let bestD = range;
   for (const o of sim.fighters) {
     if (!o.alive || o.side === f.side) continue;
-    if (f.side === "us" && FIGHTERS[o.kind].still) continue;
+    // (Engines batter walls and towers too.)
+    if (f.side === "us" && FIGHTERS[o.kind].still && !FIGHTERS[f.kind].siege) continue;
     const d = Math.hypot(o.x - f.x, o.z - f.z) * (o.routed ? 1.5 : 1);
     if (d < bestD) {
       bestD = d;
@@ -818,8 +867,12 @@ function shoot(sim: BattleSim, f: Fighter, target: Fighter, dmg: number, range: 
   const d = Math.hypot(target.x - f.x, target.z - f.z);
   const chance = 0.08 + 0.3 * (d / range) + (inWoods(sim.field, target) ? GROUND.cover : 0);
   const miss = sim.rand() < chance ? 0.25 + sim.rand() * 0.35 : 0;
-  const rock = sim.field.rocks.find((r) => Math.hypot(r.x - f.x, r.z - f.z) > r.r + 0.1 && segmentDistance(f, target, r) < r.r * 0.9);
-  sim.arrows.push({ from: { x: f.x, z: f.z }, side: f.side, target: target.id, shot: sim.t, lands: sim.t + 0.25 + d / 6, dmg, miss, stop: rock ? { x: rock.x, z: rock.z } : undefined });
+  // An engine lobs its stone over rocks; a musket ball flies fast.
+  const engine = f.kind === "engine";
+  const musket = shoots(f.kind) && sim.setup.arms?.[f.side]?.shot === "musket";
+  const rock = engine ? undefined : sim.field.rocks.find((r) => Math.hypot(r.x - f.x, r.z - f.z) > r.r + 0.1 && segmentDistance(f, target, r) < r.r * 0.9);
+  const flight = musket ? 0.08 + d / 22 : engine ? 0.4 + d / 5 : 0.25 + d / 6;
+  sim.arrows.push({ from: { x: f.x, z: f.z }, side: f.side, target: target.id, shot: sim.t, lands: sim.t + flight, dmg, miss, stop: rock ? { x: rock.x, z: rock.z } : undefined, ...(engine || musket ? { ball: true } : {}), ...(engine ? { splash: true } : {}) });
   f.struckAt = sim.t;
   f.heading = Math.atan2(target.x - f.x, target.z - f.z);
 }
@@ -834,7 +887,7 @@ export function stepBattle(sim: BattleSim) {
   const tactic = sim.setup.tactic ?? "rush";
   for (const f of fighters) {
     if (!f.alive) continue;
-    const spec = FIGHTERS[f.kind];
+    const spec = statsOf(sim.setup, f.side, f.kind);
     const boost = f.side === "us" ? sim.setup.usBoost : sim.setup.themBoost;
     f.cd -= DT;
     f.moving = false;
@@ -843,7 +896,8 @@ export function stepBattle(sim: BattleSim) {
       if (!spec.range || f.cd > 0) continue;
       const mark = nearestWithin(sim, f, spec.range);
       if (mark) {
-        shoot(sim, f, mark, spec.shot!, spec.range);
+        // (An engine's crew is as well armed and drilled as the rest.)
+        shoot(sim, f, mark, spec.shot! * (spec.siege ? Math.sqrt(boost) : 1), spec.range);
         f.cd = spec.cooldown;
       }
       continue;
@@ -1060,6 +1114,15 @@ export function stepBattle(sim: BattleSim) {
   sim.arrows = sim.arrows.filter((a) => {
     if (sim.t < a.lands) return true;
     const target = fighters[a.target];
+    // An engine's stone or ball hurts whoever is close to where it lands,
+    // even when it misses its mark.
+    if (a.splash && !a.stop) {
+      const d = Math.hypot(target.x - a.from.x, target.z - a.from.z) || 1;
+      const lx = target.x + (-(target.z - a.from.z) / d) * a.miss;
+      const lz = target.z + ((target.x - a.from.x) / d) * a.miss;
+      for (const o of fighters)
+        if (o.alive && o !== target && o.side !== a.side && !FIGHTERS[o.kind].still && Math.hypot(o.x - lx, o.z - lz) < SPLASH.r) hit(sim, { x: lx, z: lz }, o, a.dmg * SPLASH.share);
+    }
     if (!target.alive || a.miss || a.stop) return false;
     const toTarget = Math.hypot(target.x - a.from.x, target.z - a.from.z);
     const wall = fighters.find(
@@ -1498,9 +1561,17 @@ export function autoLineup(roster: Roster, seed?: number, biome: Biome = "grass"
   row("chief", roster.chief ?? 0, 2.95, 0.5);
   const towers = roster.tower ?? 0;
   for (let i = 0; i < towers; i++) out.push({ kind: "tower", x: (i % 2 ? 1 : -1) * (HALF_W - 0.6 - Math.floor(i / 2) * 0.7), z: 2.6 });
+  // Siege engines at the very back, spread across the middle.
+  row("engine", roster.engine ?? 0, 3.25, 0.9);
   return out
     .map((p) => ({ ...p, x: Math.max(-HALF_W, Math.min(HALF_W, p.x)), z: Math.max(US_ZONE[0], Math.min(US_ZONE[1], p.z)) }))
     .map((p) => (field ? fitSpot(field, p) : p));
+}
+
+// Their siege engines (General mode), at the back of their side.
+export function enemyEngines(n: number, seed: number, biome: Biome = "grass"): Placed[] {
+  const field = fieldOf(seed, biome);
+  return Array.from({ length: n }, (_, i) => fitSpot(field, { kind: "engine", x: (i - (n - 1) / 2) * 1.1, z: THEM_ZONE[0] + 0.15 }));
 }
 
 // Whether a placement is allowed: on our side, inside the field, not in a
