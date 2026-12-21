@@ -37,6 +37,8 @@ import {
   type BattleResult,
   type BattleSim,
   type Field as Ground,
+  type Arms,
+  type BattleSetup,
   type FighterKind,
   type Formation,
   type Order,
@@ -76,7 +78,18 @@ const NAMES: Record<FighterKind, [string, string]> = {
   horseman: ["Horseman", "horsemen"],
   palisade: ["Palisade", "palisades"],
   tower: ["Tower", "towers"],
+  engine: ["Siege engine", "siege engines"],
 };
+// The names, by what a side is armed with (General mode's weapon ages).
+function namesFor(arms: Arms | undefined): Record<FighterKind, [string, string]> {
+  if (!arms) return NAMES;
+  const shooter: [string, string] | null = arms.shot === "musket" ? ["Musketeer", "musketeers"] : arms.shot === "crossbow" ? ["Crossbowman", "crossbowmen"] : null;
+  return {
+    ...NAMES,
+    ...(shooter ? { archer: shooter, bowman: shooter } : {}),
+    engine: arms.guns === "cannon" ? ["Cannon", "cannon"] : ["Trebuchet", "trebuchets"],
+  };
+}
 const ICONS: Partial<Record<FighterKind, IconId>> = {
   warrior: "sword",
   spearman: "spear",
@@ -86,8 +99,9 @@ const ICONS: Partial<Record<FighterKind, IconId>> = {
   chief: "crown",
   palisade: "shield",
   tower: "beacon",
+  engine: "hammer",
 };
-const OURS: FighterKind[] = ["warrior", "spearman", "archer", "rider", "merc", "chief", "palisade", "tower"];
+const OURS: FighterKind[] = ["warrior", "spearman", "archer", "rider", "merc", "chief", "palisade", "tower", "engine"];
 const MOBILE: FighterKind[] = ["warrior", "spearman", "archer", "rider", "merc", "chief"];
 const STEP = 0.05;
 // Formations: the key, the name, and what it's for.
@@ -375,10 +389,13 @@ function BattleScreen() {
   const mobile = placed.filter((p) => !FIGHTERS[p.kind].still).length;
   const theirCount: Partial<Record<FighterKind, number>> = {};
   for (const p of preview.theirs) theirCount[p.kind] = (theirCount[p.kind] ?? 0) + 1;
-  const describe = (c: Partial<Record<FighterKind, number>>) =>
+  // What each side calls its fighters (crossbowmen, musketeers, cannon...).
+  const ourNames = namesFor(preview.arms?.us);
+  const THEIR_NAMES = namesFor(preview.arms?.them);
+  const describe = (c: Partial<Record<FighterKind, number>>, names = ourNames) =>
     (Object.entries(c) as [FighterKind, number][])
       .filter(([, n]) => n)
-      .map(([k, n]) => (k === "chief" ? NAMES.chief[1] : `${n} ${n === 1 ? NAMES[k][0].toLowerCase() : NAMES[k][1]}`))
+      .map(([k, n]) => (k === "chief" ? names.chief[1] : `${n} ${n === 1 ? names[k][0].toLowerCase() : names[k][1]}`))
       .join(", ");
 
   const place = (x: number, z: number) => {
@@ -519,6 +536,7 @@ function BattleScreen() {
           theirTunic={theirTunic}
           roman={roman || scouts}
           era={state.era}
+          arms={preview.arms}
           field={field}
           picked={pickedRef}
           onCount={tally}
@@ -549,7 +567,7 @@ function BattleScreen() {
           {phase !== "fight" && (
           <>
           <p className="mt-0.5 text-xs text-white/80">
-            <span className="text-red-300">Them:</span> {describe(theirCount)}. <span className="text-sky-300">You:</span>{" "}
+            <span className="text-red-300">Them:</span> {describe(theirCount, THEIR_NAMES)}. <span className="text-sky-300">You:</span>{" "}
             {describe(Object.fromEntries(OURS.map((k) => [k, roster[k] ?? 0])))}.
           </p>
           {assault?.sea && (
@@ -585,7 +603,7 @@ function BattleScreen() {
               {paused && <span className="font-semibold text-amber-300">Paused: give your orders, then press Space. </span>}
               {heroKind ? (
                 <>
-                  You are fighting as {heroKind === "chief" ? "the chief" : `${a(NAMES[heroKind][0])} ${NAMES[heroKind][0].toLowerCase()}`}:{" "}
+                  You are fighting as {heroKind === "chief" ? "the chief" : `${a(ourNames[heroKind][0])} ${ourNames[heroKind][0].toLowerCase()}`}:{" "}
                   <span className="text-amber-200">WASD or arrows to move</span>, they {shoots(heroKind) ? "shoot" : "strike"} whoever is in reach. Esc lets go.
                 </>
               ) : sel.length ? (
@@ -645,7 +663,7 @@ function BattleScreen() {
                 data-testid={`deploy-${k}`}
               >
                 <PixelIcon name={ICONS[k]!} size={18} />
-                {NAMES[k][0]}
+                {ourNames[k][0]}
                 <span className="font-num">
                   {left(k)}/{roster[k]}
                 </span>
@@ -706,7 +724,7 @@ function BattleScreen() {
             {groups.map((k) => (
               <button key={k} type="button" onClick={() => pick(ours(k))} className="pixel-btn flex items-center gap-1 bg-[#4a3b2e] px-2 py-1" data-testid={`pick-${k}`}>
                 <PixelIcon name={ICONS[k]!} size={14} />
-                {k === "chief" ? "Chief" : NAMES[k][1][0].toUpperCase() + NAMES[k][1].slice(1)}
+                {k === "chief" ? "Chief" : ourNames[k][1][0].toUpperCase() + ourNames[k][1].slice(1)}
               </button>
             ))}
             <span className="mx-1 h-5 w-px bg-white/20" />
@@ -1357,6 +1375,7 @@ function Army({
   theirTunic,
   roman = false,
   era,
+  arms,
   field,
   picked,
   onCount,
@@ -1372,6 +1391,8 @@ function Army({
   // The Roman legion: helmets, shields and swords.
   roman?: boolean;
   era: number;
+  // What each side's shooters and engines carry (General mode).
+  arms?: BattleSetup["arms"];
   field: Ground;
   picked: React.RefObject<number[]>;
   onCount: (c: Tally) => void;
@@ -1401,7 +1422,7 @@ function Army({
   const counted = useRef(0);
   const ended = useRef(false);
   const spark = useMemo(() => new Object3D(), []);
-  const maxStatics = 16;
+  const maxStatics = 28;
   const maxArrows = 80;
   // The show: dust, arrows left in the ground, the view's shake, banners,
   // and the sounds of the fight (a few at a time, so it never turns to noise).
@@ -1533,8 +1554,13 @@ function Army({
         // Broken down: it sinks and tips over.
         const broken = !f.alive ? Math.min(1, (t - f.diedAt) / 0.5) : 0;
         g.position.set(f.x, y - broken * 0.15, f.z);
-        g.rotation.set(broken * 1.2, 0, 0);
-        for (const c of g.children) c.visible = c.name === f.kind;
+        // (An engine faces the other side.)
+        g.rotation.set(broken * 1.2, f.kind === "engine" && f.side === "them" ? Math.PI : 0, 0);
+        for (const c of g.children) {
+          c.visible = c.name === f.kind;
+          // A trebuchet, or a cannon once that side has them.
+          if (c.name === "engine") for (const e of c.children) e.visible = e.name === (arms?.[f.side]?.guns ?? "trebuchet");
+        }
         continue;
       }
       // Run off the field: gone (alive, home again), not lying there.
@@ -1713,8 +1739,11 @@ function Army({
       // Pointing along the arc: up at first, down as it falls.
       const slope = (y1 - y0) / d + (Math.cos(k * Math.PI) * Math.PI * lift) / d;
       m.visible = true;
+      // A musket ball or an engine's stone flies as a ball, not an arrow.
+      m.children.forEach((c, j) => (c.visible = a.ball ? j === 3 : j < 3));
       // Where it ends up if it misses: stuck in the ground, leaning back the way it came.
-      if (a.miss || a.stop) {
+      if (a.ball) inFlight.current.set(a, null);
+      else if (a.miss || a.stop) {
         const yaw = Math.atan2(ex - a.from.x, ez - a.from.z);
         inFlight.current.set(a, { x: ex, y: ground(ex, ez) + (a.stop ? 0.12 : 0.02), z: ez, yaw, tilt: 0.6 + Math.min(0.5, d * 0.06) });
       } else inFlight.current.set(a, null);
@@ -1739,12 +1768,12 @@ function Army({
     <>
       <Figures agents={clubs} max={56} weapon={era >= 2 ? "sword" : "club"} colorKey="club" />
       <Figures agents={spears} max={56} weapon="spear" colorKey="spear" />
-      <Figures agents={bows} max={56} weapon="bow" colorKey="bow" />
+      <Figures agents={bows} max={56} weapon={arms?.us?.shot === "musket" ? "gun" : "bow"} colorKey="bow" />
       <Figures agents={riders} max={56} weapon={era >= 2 ? "sword" : "spear"} colorKey="rider" />
       <Figures agents={mercs} max={56} weapon="sword" colorKey="merc" />
       <Figures agents={chiefs} max={2} weapon="sword" colorKey="chief" />
       <Figures agents={raiders} max={56} weapon={roman ? "sword" : "club"} gear={roman ? "roman" : undefined} colorKey={roman ? "roman" : "raider"} />
-      <Figures agents={bowmen} max={56} weapon="bow" colorKey="bowman" />
+      <Figures agents={bowmen} max={56} weapon={arms?.them?.shot === "musket" ? "gun" : "bow"} colorKey="bowman" />
       <Figures agents={horsemen} max={56} weapon="club" colorKey="horseman" />
       <Horses mounts={mounts} max={HORSE_PARTS.length * 44} />
       <Marks marks={pickedMarks} max={56} color="#67e8f9" inner={0.19} outer={0.24} />
@@ -1766,7 +1795,7 @@ function Army({
         <icosahedronGeometry args={[1, 0]} />
         <meshBasicMaterial color="#fff3b0" />
       </instancedMesh>
-      {Array.from({ length: 16 }, (_, i) => (
+      {Array.from({ length: maxStatics }, (_, i) => (
         <group key={i} ref={(g) => void (statics.current[i] = g)} visible={false}>
           {/* A palisade: three sharpened stakes, lashed. */}
           <group name="palisade">
@@ -1809,6 +1838,46 @@ function Army({
               <meshStandardMaterial color="#9b1c1c" flatShading />
             </mesh>
           </group>
+          {/* A siege engine: a trebuchet (its arm cocked back), or a cannon on its carriage. */}
+          <group name="engine">
+            <group name="trebuchet">
+              {[-0.13, 0.13].map((x) => (
+                <mesh key={x} castShadow position={[x, 0.3, 0]} rotation={[0, 0, x > 0 ? -0.12 : 0.12]}>
+                  <boxGeometry args={[0.04, 0.6, 0.06]} />
+                  <meshStandardMaterial color="#6b4423" />
+                </mesh>
+              ))}
+              <mesh castShadow position={[0, 0.03, 0]}>
+                <boxGeometry args={[0.36, 0.06, 0.5]} />
+                <meshStandardMaterial color="#5a3a1c" />
+              </mesh>
+              <mesh castShadow position={[0, 0.48, 0.08]} rotation={[-0.9, 0, 0]}>
+                <boxGeometry args={[0.035, 0.035, 0.75]} />
+                <meshStandardMaterial color="#8a5a2e" />
+              </mesh>
+              <mesh castShadow position={[0, 0.35, -0.12]}>
+                <boxGeometry args={[0.14, 0.14, 0.14]} />
+                <meshStandardMaterial color="#6e6a64" />
+              </mesh>
+            </group>
+            <group name="cannon">
+              {[-0.12, 0.12].map((x) => (
+                <mesh key={x} castShadow position={[x, 0.09, 0.02]} rotation={[0, 0, Math.PI / 2]}>
+                  <cylinderGeometry args={[0.09, 0.09, 0.03, 10]} />
+                  <meshStandardMaterial color="#5a3a1c" />
+                </mesh>
+              ))}
+              <mesh castShadow position={[0, 0.07, 0.08]}>
+                <boxGeometry args={[0.16, 0.06, 0.34]} />
+                <meshStandardMaterial color="#6b4423" />
+              </mesh>
+              {/* The barrel points at their side (towards -z). */}
+              <mesh castShadow position={[0, 0.16, -0.06]} rotation={[Math.PI / 2 - 0.15, 0, 0]}>
+                <cylinderGeometry args={[0.045, 0.06, 0.42, 10]} />
+                <meshStandardMaterial color="#2f2f33" metalness={0.6} roughness={0.4} />
+              </mesh>
+            </group>
+          </group>
         </group>
       ))}
       {/* Arrows: a pale shaft with red feathers, big enough to follow. */}
@@ -1825,6 +1894,10 @@ function Army({
           <mesh position={[0, 0, 0.19]} rotation={[Math.PI / 2, 0, 0]}>
             <coneGeometry args={[0.025, 0.06, 4]} />
             <meshStandardMaterial color="#5f656b" />
+          </mesh>
+          <mesh visible={false}>
+            <sphereGeometry args={[0.05, 8, 6]} />
+            <meshStandardMaterial color="#26262a" metalness={0.5} />
           </mesh>
         </group>
       ))}

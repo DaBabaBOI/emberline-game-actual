@@ -166,7 +166,7 @@ import { mulberry32 } from "./noise";
 import { FLEETS, SEA_WEATHER, seaBattle, type FleetKind, type SeaBattle, type SeaWeather } from "./sea";
 import { COUNCIL, LAWS, leanOn } from "./council";
 import { ECONOMY, FORTUNES, INCOME, LEVELS, economyEffects, economyMood, hasEconomy, incomeOf, levelFor, startingLuck, unpaid, wageBill } from "./economy";
-import { FIGHTERS, MAX_FIGHTERS, counterPlan, defenderLineup, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
+import { FIGHTERS, MAX_FIGHTERS, counterPlan, defenderLineup, enemyEngines, enemyLineup, fieldOf, inOurZone, planWaves, runBattle, type Arms, type BattleSetup, type Biome, type Order, type Placed, type Roster } from "./battle";
 import { sealMatches, sealOf } from "./seal";
 import { isSwearing } from "./swears";
 import { farRealm, farRealmId, farRealmIndex, generateWorld, growWorld, homeName, isleById, islandOfKingdom, islesNear, kingdomIdOf } from "./world";
@@ -758,6 +758,41 @@ export function foeArms(state: GameState) {
 // ...and on the battlefield (see GENERAL.foes.field).
 export const foeField = (state: GameState, landing = false) =>
   state.mode === "general" ? foeArms(state) * ((landing ? GENERAL.foes.landing : GENERAL.foes.field)[state.difficulty] ?? 1) : 1;
+// ---- What the armies carry into battle (General mode) ----
+// Our shooters and engines, by our weapon age and war studies: crossbows
+// (the first age, or the armoury's), muskets (gunpowder, or the age of
+// muskets); cannon instead of trebuchets (gunpowder, or bombards).
+export function ourArms(state: GameState): Arms | undefined {
+  if (state.mode !== "general") return undefined;
+  const age = weaponAge(state);
+  const powder = studied(state, "gunpowder");
+  return {
+    shot: powder || age >= 5 ? "musket" : age >= 1 || state.general?.arms?.includes("crossbows") ? "crossbow" : "bow",
+    guns: powder || age >= 3 ? "cannon" : "trebuchet",
+    heavy: studied(state, "siegecraft") ? 1.5 : 1,
+  };
+}
+// Theirs, by their own weapon age.
+export function foeKit(state: GameState): Arms | undefined {
+  if (state.mode !== "general") return undefined;
+  const age = foeAge(state);
+  return { shot: age >= 5 ? "musket" : age >= 1 ? "crossbow" : "bow", guns: age >= 3 ? "cannon" : "trebuchet" };
+}
+// Field guns that go with the army anywhere: one from the bombards (or
+// gunpowder), two from field cannon, one more for gunpowder.
+export function fieldGuns(state: GameState) {
+  if (state.mode !== "general") return 0;
+  const age = weaponAge(state);
+  return Math.min(3, (age >= 6 ? 2 : age >= 3 ? 1 : 0) + (studied(state, "gunpowder") ? 1 : 0));
+}
+// Their engines: behind their walls once they have trebuchets, more later;
+// a landing army brings guns once they have muskets.
+export function foeEngines(state: GameState, landing: boolean) {
+  if (state.mode !== "general") return 0;
+  const age = foeAge(state);
+  return landing ? (age >= 8 ? 2 : age >= 5 ? 1 : 0) : age >= 2 ? Math.min(3, 1 + Math.floor((age - 2) / 2)) : 0;
+}
+
 // Enemy fighters killed (General mode keeps count, for the end).
 export function slew(state: GameState, n: number): GameState {
   const g = state.general;
@@ -3631,8 +3666,12 @@ export function assaultRoster(state: GameState, mode: "raid" | "conquer"): { ros
   const drowned = state.assault?.sea?.drowned ?? 0;
   if (drowned) for (const k of ["warrior", "spearman", "archer", "rider", "merc"] as const) if (roster[k]) roster[k] = Math.max(0, Math.round(roster[k]! * (1 - drowned)));
   roster.chief = 1;
-  // Siege engines help at their walls (General mode).
-  return { roster, usBoost: base.usBoost * (mode === "conquer" ? siegeBoost(state) : 1), scale: base.scale, share };
+  // Siege engines help at their walls: in General mode they are on the
+  // field (with the field guns), elsewhere they make the army stronger.
+  const general = state.mode === "general";
+  const engines = general ? Math.min(4, fieldGuns(state) + (mode === "conquer" ? (state.general?.siege ?? 0) : 0)) : 0;
+  if (engines) roster.engine = engines;
+  return { roster, usBoost: base.usBoost * (mode === "conquer" && !general ? siegeBoost(state) : 1), scale: base.scale, share };
 }
 // Their side: how strong (as the dice would have it), their walls and towers.
 export function assaultSetup(state: GameState, assault: { kingdom: KingdomId; mode: "raid" | "conquer"; tick: number }, placements: Placed[]): BattleSetup {
@@ -3649,11 +3688,14 @@ export function assaultSetup(state: GameState, assault: { kingdom: KingdomId; mo
   }
   const conquest = assault.mode === "conquer";
   const strength = (conquest ? kingdomDefense(state, assault.kingdom) : kingdomRaidDefense(state, assault.kingdom)) * DIFFICULTIES[state.difficulty].raiders;
-  const { theirs, themBoost, tactic } = defenderLineup(Math.max(2, Math.round(strength)), seed, state.era, conquest ? 4 + state.era : 2 + Math.floor(state.era / 2), conquest ? Math.min(4, 1 + Math.floor(state.era / 2)) : 0, biome);
+  const lined = defenderLineup(Math.max(2, Math.round(strength)), seed, state.era, conquest ? 4 + state.era : 2 + Math.floor(state.era / 2), conquest ? Math.min(4, 1 + Math.floor(state.era / 2)) : 0, biome);
+  const { themBoost, tactic } = lined;
+  const theirs = conquest ? [...lined.theirs, ...enemyEngines(foeEngines(state, false), seed, biome)] : lined.theirs;
   const waves = planWaves({ seed, era: state.era, theirs, attack: assault.mode, big: true, ally: allyName(state, assault.kingdom), more: moreWaves(state) });
   // Our ships shelled them from the bay before we landed.
   const shell = state.assault?.sea?.shell ?? 0;
-  return { seed, ours, theirs, usBoost, themBoost: themBoost * foeField(state) * (1 - shell), tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart: state.mode === "general" };
+  const arms = state.mode === "general" ? { us: ourArms(state), them: foeKit(state) } : undefined;
+  return { seed, ours, theirs, usBoost, themBoost: themBoost * foeField(state) * (1 - shell), tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart: state.mode === "general", arms };
 }
 export const assaulting = (state: GameState) => !!state.assault;
 
@@ -8150,6 +8192,7 @@ export function battleRoster(state: GameState): { roster: Roster; usBoost: numbe
     chief: 1,
     palisade: Math.min(12, (counts.walls ?? 0) * 3),
     tower: Math.min(4, (counts.watchfire ?? 0) + (counts.castle ?? 0) * 2),
+    engine: fieldGuns(state),
   };
   return { roster, usBoost: armsFactor(state) * scale, scale };
 }
@@ -8193,12 +8236,16 @@ export function commandSetup(state: GameState, raid: Raid, placements: Placed[])
   // The legion fights like an army: in ranks, with its strongest at the front.
   const kind = raid.kingdom || raid.roman ? "army" : (raid.kind ?? "party");
   const smart = state.mode === "general";
-  const { theirs, themBoost, tactic } = enemyLineup(raid.strength, kind, seed, state.era, biome, smart ? { force: counterPlan(ours) } : {});
+  const lined = enemyLineup(raid.strength, kind, seed, state.era, biome, smart ? { force: counterPlan(ours) } : {});
+  const { themBoost, tactic } = lined;
+  // A kingdom's landing army brings its guns once it has them.
+  const theirs = raid.kingdom ? [...lined.theirs, ...enemyEngines(foeEngines(state, true), seed, biome)] : lined.theirs;
+  const arms = state.mode === "general" ? { us: ourArms(state), them: foeKit(state) } : undefined;
   const waves = planWaves({ seed, era: state.era, theirs, big: kind === "army" || raid.strength >= 10, ally: allyName(state, raid.kingdom), more: moreWaves(state) });
   // Roman soldiers are drilled: better arms, and they hold their nerve where
   // raiders break and run.
   if (raid.roman) return { seed, ours, theirs, usBoost, themBoost: themBoost * 1.2, tactic, biome, discipline: { ...ourNerve(state), them: 0.6 }, waves, captain: "centurion", smart };
-  return { seed, ours, theirs, usBoost, themBoost: themBoost * foeField(state, true), tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart };
+  return { seed, ours, theirs, usBoost, themBoost: themBoost * foeField(state, true), tactic, biome, waves, captain: captainTitle(state.era), discipline: ourNerve(state), smart, arms };
 }
 
 // What their leader in a battle is called, by era.

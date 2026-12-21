@@ -4562,7 +4562,7 @@ export const GENERAL = {
     // the war council works out (a fight there has to be won, not counted).
     // (`field`: when we attack them; `landing`: their armies landing on our shores.)
     field: { first: 1, easy: 1.05, normal: 1.15, hard: 1.25 } as Record<DifficultyId, number>,
-    landing: { first: 1.3, easy: 1.7, normal: 2, hard: 2.1 } as Record<DifficultyId, number>,
+    landing: { first: 1.3, easy: 1.8, normal: 2.3, hard: 2.35 } as Record<DifficultyId, number>,
     behind: 2,
     perAge: 0.25,
     grow: 0.06,
@@ -4579,11 +4579,11 @@ export const GENERAL = {
     { id: "barracks", name: "Barracks", detail: "Bunks for more: War Camps and castles hold half as many soldiers again", cost: 240 },
     { id: "heralds", name: "Royal heralds", detail: "They sing your victories at court: the King is half as pleased again by each win", cost: 220 },
     { id: "surgeons", name: "Field surgeons", detail: "A third fewer of ours die in our raids and conquests", cost: 260, needs: "supply" },
-    { id: "siegecraft", name: "Siege craft", detail: "Siege engines hit half as hard again, and you can have 6", cost: 260 },
+    { id: "siegecraft", name: "Siege craft", detail: "Siege engines (on the battlefield when you attack) hit half as hard again, and you can have 6", cost: 260 },
     { id: "spies", name: "Spies", detail: "We know their weak points: their armies fight 12% weaker when we attack", cost: 300, needs: "heralds" },
     { id: "navy", name: "Naval doctrine", detail: "Warships fight twice as hard in our raids and conquests", cost: 280 },
     { id: "tactics", name: "Battle tactics", detail: "Flanks, reserves and signals: the whole army +10% stronger", cost: 320, needs: "drillmasters" },
-    { id: "gunpowder", name: "Gunpowder", detail: "Handguns and cannon: the whole army +25% stronger", cost: 750, needs: "tactics" },
+    { id: "gunpowder", name: "Gunpowder", detail: "Handguns and cannon: the whole army +25% stronger, archers fight with muskets, and a field gun goes with the army", cost: 750, needs: "tactics" },
   ] as { id: string; name: string; detail: string; cost: number; needs?: string }[],
   // The King's temper: below `stingy` favour he pays half, below `nothing` he
   // pays nothing, below `threat` he threatens you. At 0 he has you thrown in
@@ -4653,7 +4653,7 @@ export const GENERAL = {
     { id: "banners", name: "Drums and banners", detail: "They hold their nerve and rally faster", cost: { currency: 200 }, nerve: 0.15 },
     { id: "horses", name: "Bred war horses", detail: "Bigger, braver horses for riders and the chief", cost: { currency: 280, food: 60 }, strength: 0.06, nerve: 0.05 },
     { id: "plate", name: "Plate armour", detail: "Steel plate over the mail", cost: { currency: 650, stone: 80 }, strength: 0.18, needs: "mail" },
-    { id: "crossbows", name: "Crossbows", detail: "Bolts that punch through shields", cost: { currency: 420, wood: 60 }, strength: 0.12, needs: "blades" },
+    { id: "crossbows", name: "Crossbows", detail: "Bolts that punch through shields: archers fight as crossbowmen", cost: { currency: 420, wood: 60 }, strength: 0.12, needs: "blades" },
   ] as { id: string; name: string; detail: string; cost: Partial<Record<"food" | "wood" | "stone" | "currency", number>>; strength?: number; nerve?: number; needs?: string }[],
   kings: ["Aldric the Grey", "Osric the Bold", "Edmund the Stern", "Harald Longbeard", "Leofric the Proud", "Baldwin the Restless"],
   orders: [
