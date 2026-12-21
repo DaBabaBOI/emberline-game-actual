@@ -7,6 +7,15 @@ export interface Update {
 
 export const UPDATES: Update[] = [
   {
+    date: "2026-12-21",
+    items: [
+      "General mode is much harder: the enemy kingdoms have armourers too. Every few minutes they reach a new weapon age (crossbows, trebuchets, bombards, muskets...), their armies grow, and each of their fighters fights harder. Fall behind and they will be better armed than you; the King's card shows your weapons next to theirs.",
+      "Armies landing on our shores fight much harder than before, and your scouts' odds on the War cards now count the enemy's weapons too.",
+      "Weapon ages come quicker in General mode, funding the armourers buys more work, and a new \"Advance now\" button in the War council pays for the next weapon age at once.",
+      "General mode's ending screen now shows only your achievements: wars won, battles won, enemies killed and enemy ships sunk.",
+    ],
+  },
+  {
     date: "2026-12-15",
     items: [
       "Real sea battles in General mode, and you watch them before each landing: the fleets fight round by round, and you can skip to the end. Enemy fleets are much bigger now and grow to match yours, and on hard you need naval doctrine and a big fleet to win at sea.",

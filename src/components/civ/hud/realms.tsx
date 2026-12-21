@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { REALMS } from "@/game/content";
 import { playSfx } from "@/lib/audio";
-import { ageNeed, coinName, fundCost, fundError, kingdomInfo, realmsOn, weaponAge, weaponAgeDetail, weaponAgeName } from "@/game/engine";
+import { ageNeed, coinName, foeAge, fundCost, fundError, kingdomInfo, realmsOn, rushCost, rushError, weaponAge, weaponAgeDetail, weaponAgeName } from "@/game/engine";
 import { useGame } from "@/components/civ/game-provider";
 import { PixelIcon } from "@/components/civ/pixel-icon";
 
@@ -15,11 +15,15 @@ export function WeaponAgeBlock() {
   const { state, dispatch } = useGame();
   if (!realmsOn(state) || !state.realms) return null;
   const age = weaponAge(state);
-  const need = ageNeed(age);
+  const need = ageNeed(age, state);
   const done = Math.min(1, state.realms.work / need);
   const err = fundError(state);
   const cost = fundCost(state).currency;
   const known = Object.keys(state.kingdoms ?? {}).length;
+  const general = state.mode === "general";
+  const foe = foeAge(state);
+  const rushErr = rushError(state);
+  const rush = rushCost(state).currency;
   return (
     <div className="mb-3 border-2 border-[#140e0a] bg-amber-50/80 p-2" data-testid="weapon-age">
       <div className="font-pixel flex items-center justify-between gap-2 font-semibold">
@@ -33,6 +37,12 @@ export function WeaponAgeBlock() {
         The armourers are making <b>{weaponAgeName(age + 1)}</b>: {weaponAgeDetail(age + 1)} When they are ready, the army fights {Math.round(REALMS.strength * 100)}% harder and
         our ships reach {REALMS.perAge} more realms. We know {known} so far.
       </p>
+      {general && (
+        <p className={`text-[11px] ${foe > age ? "font-semibold text-red-700" : "text-stone-700"}`} data-testid="foe-age">
+          The enemy kingdoms fight with {weaponAgeName(foe).toLowerCase()}
+          {foe > age ? ": better weapons than ours!" : foe === age ? ", as good as ours." : ", behind ours."} Their armourers keep working too.
+        </p>
+      )}
       <div className="mt-1 flex items-center gap-2">
         <div className="relative h-3 flex-1 border border-[#140e0a] bg-stone-200" aria-label="Armourers' progress">
           <div className="absolute inset-y-0 left-0 bg-amber-500" style={{ width: `${Math.round(done * 100)}%` }} />
@@ -47,6 +57,18 @@ export function WeaponAgeBlock() {
         >
           Fund them · {cost}
         </button>
+        {general && (
+          <button
+            type="button"
+            disabled={!!rushErr}
+            onClick={() => dispatch({ type: "rushArmourers" })}
+            title={rushErr ?? `Pay the armourers everything they need: ${weaponAgeName(age + 1)} now`}
+            className="pixel-btn font-pixel bg-red-700 px-2 py-0.5 text-xs text-white disabled:opacity-45"
+            data-testid="rush-armourers"
+          >
+            Advance now · {rush}
+          </button>
+        )}
       </div>
     </div>
   );

@@ -398,6 +398,11 @@ export interface GameState {
     // all, the rival empire and when it next moves, a plot at court or an
     // accusation (and when the next comes), when a coup abroad and an event
     // next come, and what holds the army back for now.
+    // The enemy kingdoms' own weapon age, and their armourers' work towards
+    // the next (older saves have none); enemy fighters we have killed.
+    foeAge?: number;
+    foeWork?: number;
+    killed?: number;
     lateAt?: number;
     mission?: { kind: "realm" | "hold" | "raids" | "sea" | "rescue" | "treaty" | "rebels" | "relieve"; kingdom?: KingdomId; base: number; need: number; done?: boolean; retake?: boolean };
     lastMission?: string;
