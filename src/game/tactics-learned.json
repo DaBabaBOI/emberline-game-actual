@@ -1,1177 +1,1177 @@
 {
-  "trained": "2026-12-22",
-  "battles": 145278,
+  "trained": "2026-12-23",
+  "battles": 150407,
   "contexts": {
     "forest:army:early": {
-      "games": 208,
+      "games": 207,
       "weights": {
-        "flank": 0.443,
-        "rush": 0.163,
-        "wedge": 0.394
+        "flank": 0.394,
+        "rush": 0.161,
+        "wedge": 0.445
       },
       "record": {
         "flank": [
-          36.1,
-          26.4
+          34.7,
+          24.4
         ],
         "rush": [
-          158.4,
-          74.3
+          158.6,
+          74.2
         ],
         "wedge": [
           13.5,
-          9.7
+          10.2
         ]
       }
     },
     "forest:army:late": {
       "games": 634,
       "weights": {
-        "flank": 0.243,
-        "rush": 0.295,
-        "volley": 0.167,
-        "wedge": 0.295
+        "flank": 0.263,
+        "rush": 0.28,
+        "volley": 0.156,
+        "wedge": 0.301
       },
       "record": {
         "flank": [
-          158.4,
-          38.9
+          158.6,
+          42.1
         ],
         "rush": [
-          158.4,
-          46.6
+          158.6,
+          44.6
         ],
         "volley": [
-          158.4,
-          23.8
+          158.6,
+          21.2
         ],
         "wedge": [
-          158.4,
-          46.6
+          158.6,
+          47.6
         ]
       }
     },
     "forest:army:middle": {
-      "games": 614,
+      "games": 615,
       "weights": {
-        "flank": 0.233,
-        "rush": 0.338,
-        "volley": 0.163,
-        "wedge": 0.267
+        "flank": 0.231,
+        "rush": 0.333,
+        "volley": 0.164,
+        "wedge": 0.272
       },
       "record": {
         "flank": [
-          158.4,
-          46.9
+          158.6,
+          45.9
         ],
         "rush": [
-          158.4,
-          61.9
+          158.6,
+          60.6
         ],
         "volley": [
-          139.1,
-          28.5
+          139.2,
+          28.2
         ],
         "wedge": [
-          158.4,
-          52.4
+          158.6,
+          52.5
         ]
       }
     },
     "forest:band:early": {
       "games": 226,
       "weights": {
-        "flank": 0.648,
-        "rush": 0.352
+        "flank": 0.642,
+        "rush": 0.358
       },
       "record": {
         "flank": [
-          67.1,
-          63.1
+          67,
+          63.6
         ],
         "rush": [
-          158.4,
-          123.4
+          158.6,
+          125.9
         ]
       }
     },
     "forest:band:late": {
-      "games": 465,
+      "games": 464,
       "weights": {
-        "flank": 0.345,
-        "rush": 0.427,
-        "volley": 0.228
+        "flank": 0.373,
+        "rush": 0.415,
+        "volley": 0.212
       },
       "record": {
         "flank": [
-          158.4,
-          48.6
+          158.6,
+          52.3
         ],
         "rush": [
-          158.4,
-          57.2
+          158.6,
+          56.6
         ],
         "volley": [
-          147.7,
-          29.8
+          146.5,
+          27.3
         ]
       }
     },
     "forest:band:middle": {
       "games": 352,
       "weights": {
-        "flank": 0.509,
-        "rush": 0.383,
-        "volley": 0.109
+        "flank": 0.515,
+        "rush": 0.385,
+        "volley": 0.101
       },
       "record": {
         "flank": [
-          158.4,
-          113.8
+          158.6,
+          114.7
         ],
         "rush": [
-          158.4,
-          102.4
+          158.6,
+          103
         ],
         "volley": [
-          34.7,
-          11.1
+          34.5,
+          10.4
         ]
       }
     },
     "forest:fire:early": {
       "games": 317,
       "weights": {
-        "flank": 0.378,
-        "rush": 0.622
+        "flank": 0.373,
+        "rush": 0.627
       },
       "record": {
         "flank": [
-          158.4,
-          122.1
+          158.6,
+          123.8
         ],
         "rush": [
-          158.4,
-          142
+          158.6,
+          144.7
         ]
       }
     },
     "forest:fire:late": {
       "games": 317,
       "weights": {
-        "flank": 0.275,
-        "rush": 0.725
+        "flank": 0.274,
+        "rush": 0.726
       },
       "record": {
         "flank": [
-          158.4,
-          55.2
+          158.6,
+          57.9
         ],
         "rush": [
-          158.4,
-          94.1
+          158.6,
+          97
         ]
       }
     },
     "forest:fire:middle": {
       "games": 317,
       "weights": {
-        "flank": 0.447,
-        "rush": 0.553
+        "flank": 0.449,
+        "rush": 0.551
       },
       "record": {
         "flank": [
-          158.4,
-          116.2
+          158.6,
+          119.8
         ],
         "rush": [
-          158.4,
-          124.8
+          158.6,
+          128.1
         ]
       }
     },
     "forest:party:early": {
       "games": 201,
       "weights": {
-        "flank": 0.622,
-        "rush": 0.378
+        "flank": 0.63,
+        "rush": 0.37
       },
       "record": {
         "flank": [
-          42.2,
-          34.5
+          41.9,
+          34.3
         ],
         "rush": [
-          158.4,
-          107.9
+          158.6,
+          106.7
         ]
       }
     },
     "forest:party:late": {
       "games": 634,
       "weights": {
-        "flank": 0.284,
-        "rush": 0.275,
-        "volley": 0.18,
-        "wedge": 0.26
+        "flank": 0.278,
+        "rush": 0.292,
+        "volley": 0.179,
+        "wedge": 0.251
       },
       "record": {
         "flank": [
-          158.4,
-          44
+          158.6,
+          42.4
         ],
         "rush": [
-          158.4,
-          42.7
+          158.6,
+          44.3
         ],
         "volley": [
-          158.4,
-          25.7
+          158.6,
+          24.8
         ],
         "wedge": [
-          158.4,
-          40.4
+          158.6,
+          38.3
         ]
       }
     },
     "forest:party:middle": {
-      "games": 567,
+      "games": 570,
       "weights": {
-        "flank": 0.3,
-        "rush": 0.343,
-        "volley": 0.132,
-        "wedge": 0.225
+        "flank": 0.315,
+        "rush": 0.328,
+        "volley": 0.123,
+        "wedge": 0.234
       },
       "record": {
         "flank": [
-          158.4,
-          77.1
+          158.6,
+          78.5
         ],
         "rush": [
-          158.4,
-          82.5
+          158.6,
+          80.1
         ],
         "volley": [
-          139.9,
-          39.1
+          140.9,
+          36.2
         ],
         "wedge": [
-          110.1,
-          45.6
+          111.6,
+          46.8
         ]
       }
     },
     "grass:army:early": {
-      "games": 211,
+      "games": 212,
       "weights": {
-        "flank": 0.586,
-        "rush": 0.135,
-        "wedge": 0.279
+        "flank": 0.589,
+        "rush": 0.163,
+        "wedge": 0.249
       },
       "record": {
         "flank": [
-          36.5,
-          28.6
+          38,
+          28.3
         ],
         "rush": [
-          158.4,
-          63.5
+          158.6,
+          65
         ],
         "wedge": [
-          16,
-          9.5
+          15.6,
+          8.1
         ]
       }
     },
     "grass:army:late": {
       "games": 634,
       "weights": {
-        "flank": 0.265,
-        "rush": 0.268,
-        "volley": 0.168,
-        "wedge": 0.298
+        "flank": 0.255,
+        "rush": 0.285,
+        "volley": 0.178,
+        "wedge": 0.282
       },
       "record": {
         "flank": [
-          158.4,
-          47.1
+          158.6,
+          43
         ],
         "rush": [
-          158.4,
-          47.5
+          158.6,
+          47.4
         ],
         "volley": [
-          158.4,
-          28.8
+          158.6,
+          28.5
         ],
         "wedge": [
-          158.4,
-          51.8
+          158.6,
+          47
         ]
       }
     },
     "grass:army:middle": {
-      "games": 614,
+      "games": 615,
       "weights": {
-        "flank": 0.23,
-        "rush": 0.293,
-        "volley": 0.164,
-        "wedge": 0.313
+        "flank": 0.225,
+        "rush": 0.276,
+        "volley": 0.168,
+        "wedge": 0.331
       },
       "record": {
         "flank": [
-          158.4,
-          48.7
+          158.6,
+          47.4
         ],
         "rush": [
-          158.4,
-          58.4
+          158.6,
+          55.6
         ],
         "volley": [
-          138.7,
-          30.8
+          138.9,
+          31.2
         ],
         "wedge": [
-          158.4,
-          61.1
+          158.6,
+          62.9
         ]
       }
     },
     "grass:band:early": {
-      "games": 230,
+      "games": 223,
       "weights": {
-        "flank": 0.635,
-        "rush": 0.365
+        "flank": 0.634,
+        "rush": 0.366
       },
       "record": {
         "flank": [
-          71.2,
-          68.9
+          64.5,
+          62.6
         ],
         "rush": [
-          158.4,
-          130
+          158.6,
+          130.5
         ]
       }
     },
     "grass:band:late": {
-      "games": 463,
+      "games": 465,
       "weights": {
-        "flank": 0.334,
-        "rush": 0.47,
-        "volley": 0.197
+        "flank": 0.352,
+        "rush": 0.459,
+        "volley": 0.189
       },
       "record": {
         "flank": [
-          158.4,
-          54.8
+          158.6,
+          55.6
         ],
         "rush": [
-          158.4,
-          68.5
+          158.6,
+          66.2
         ],
         "volley": [
-          146.3,
-          31
+          147.4,
+          28.4
         ]
       }
     },
     "grass:band:middle": {
-      "games": 350,
+      "games": 353,
       "weights": {
-        "flank": 0.423,
-        "rush": 0.396,
-        "volley": 0.181
+        "flank": 0.419,
+        "rush": 0.386,
+        "volley": 0.195
       },
       "record": {
         "flank": [
-          158.4,
-          109.8
+          158.6,
+          109.3
         ],
         "rush": [
-          158.4,
-          107.1
+          158.6,
+          106
         ],
         "volley": [
-          33.3,
-          15.9
+          35.3,
+          17.5
         ]
       }
     },
     "grass:fire:early": {
       "games": 317,
       "weights": {
-        "flank": 0.393,
-        "rush": 0.607
+        "flank": 0.409,
+        "rush": 0.591
       },
       "record": {
         "flank": [
-          158.4,
-          123.6
+          158.6,
+          125.1
         ],
         "rush": [
-          158.4,
-          141.1
+          158.6,
+          139.9
         ]
       }
     },
     "grass:fire:late": {
       "games": 317,
       "weights": {
-        "flank": 0.228,
-        "rush": 0.772
+        "flank": 0.248,
+        "rush": 0.752
       },
       "record": {
         "flank": [
-          158.4,
-          59.6
+          158.6,
+          63.7
         ],
         "rush": [
-          158.4,
-          108.6
+          158.6,
+          108.3
         ]
       }
     },
     "grass:fire:middle": {
       "games": 317,
       "weights": {
-        "flank": 0.439,
-        "rush": 0.561
+        "flank": 0.436,
+        "rush": 0.564
       },
       "record": {
         "flank": [
-          158.4,
-          119
+          158.6,
+          119.2
         ],
         "rush": [
-          158.4,
-          128.9
+          158.6,
+          129.6
         ]
       }
     },
     "grass:party:early": {
-      "games": 197,
+      "games": 202,
       "weights": {
-        "flank": 0.644,
-        "rush": 0.356
+        "flank": 0.666,
+        "rush": 0.334
       },
       "record": {
         "flank": [
-          38.3,
-          32.5
+          43.6,
+          37.6
         ],
         "rush": [
-          158.4,
-          108.6
+          158.6,
+          107.3
         ]
       }
     },
     "grass:party:late": {
       "games": 634,
       "weights": {
-        "flank": 0.296,
-        "rush": 0.287,
-        "volley": 0.172,
-        "wedge": 0.244
+        "flank": 0.283,
+        "rush": 0.297,
+        "volley": 0.166,
+        "wedge": 0.253
       },
       "record": {
         "flank": [
-          158.4,
-          49.1
+          158.6,
+          47.7
         ],
         "rush": [
-          158.4,
-          47.8
+          158.6,
+          49.6
         ],
         "volley": [
-          158.4,
-          27.4
+          158.6,
+          26.3
         ],
         "wedge": [
-          158.4,
-          41.4
+          158.6,
+          43.2
         ]
       }
     },
     "grass:party:middle": {
-      "games": 575,
+      "games": 568,
       "weights": {
-        "flank": 0.381,
-        "rush": 0.314,
-        "volley": 0.132,
-        "wedge": 0.174
+        "flank": 0.365,
+        "rush": 0.31,
+        "volley": 0.128,
+        "wedge": 0.196
       },
       "record": {
         "flank": [
-          158.4,
-          85.1
+          158.6,
+          82.3
         ],
         "rush": [
-          158.4,
-          77.4
+          158.6,
+          75.8
         ],
         "volley": [
-          144,
-          38.7
+          141.4,
+          35.9
         ],
         "wedge": [
-          113.7,
-          38.4
+          109.6,
+          39.6
         ]
       }
     },
     "hills:army:early": {
-      "games": 218,
+      "games": 214,
       "weights": {
-        "flank": 0.357,
-        "rush": 0.178,
-        "wedge": 0.465
+        "flank": 0.333,
+        "rush": 0.168,
+        "wedge": 0.5
       },
       "record": {
         "flank": [
-          45.3,
-          27.1
+          41.5,
+          25
         ],
         "rush": [
-          158.4,
-          66.5
+          158.6,
+          67.5
         ],
         "wedge": [
-          14.5,
-          9.9
+          14.3,
+          10.4
         ]
       }
     },
     "hills:army:late": {
       "games": 634,
       "weights": {
-        "flank": 0.266,
-        "rush": 0.318,
-        "volley": 0.152,
-        "wedge": 0.264
+        "flank": 0.265,
+        "rush": 0.316,
+        "volley": 0.15,
+        "wedge": 0.27
       },
       "record": {
         "flank": [
-          158.4,
-          42.6
+          158.6,
+          43.2
         ],
         "rush": [
-          158.4,
-          49.8
+          158.6,
+          50.3
         ],
         "volley": [
-          158.4,
+          158.6,
           20.3
         ],
         "wedge": [
-          158.4,
-          42.4
+          158.6,
+          44
         ]
       }
     },
     "hills:army:middle": {
-      "games": 616,
+      "games": 619,
       "weights": {
-        "flank": 0.261,
-        "rush": 0.36,
-        "volley": 0.159,
-        "wedge": 0.22
+        "flank": 0.246,
+        "rush": 0.394,
+        "volley": 0.153,
+        "wedge": 0.207
       },
       "record": {
         "flank": [
-          158.4,
-          52.6
+          158.6,
+          51.7
         ],
         "rush": [
-          158.4,
-          65.4
+          158.6,
+          70.6
         ],
         "volley": [
-          140.3,
-          28.8
+          143.3,
+          29.5
         ],
         "wedge": [
-          158.4,
-          45.7
+          158.6,
+          44.8
         ]
       }
     },
     "hills:band:early": {
       "games": 223,
       "weights": {
-        "flank": 0.613,
-        "rush": 0.387
+        "flank": 0.601,
+        "rush": 0.399
       },
       "record": {
         "flank": [
-          64.6,
-          61.6
+          63.9,
+          61.4
         ],
         "rush": [
-          158.4,
-          131.4
+          158.6,
+          134.7
         ]
       }
     },
     "hills:band:late": {
-      "games": 463,
+      "games": 464,
       "weights": {
-        "flank": 0.43,
-        "rush": 0.393,
-        "volley": 0.177
+        "flank": 0.404,
+        "rush": 0.413,
+        "volley": 0.182
       },
       "record": {
         "flank": [
-          158.4,
-          68
+          158.6,
+          64.8
         ],
         "rush": [
-          158.4,
-          64.4
+          158.6,
+          65.7
         ],
         "volley": [
           146.4,
-          29.8
+          30.3
         ]
       }
     },
     "hills:band:middle": {
       "games": 355,
       "weights": {
-        "flank": 0.384,
-        "rush": 0.49,
-        "volley": 0.127
+        "flank": 0.4,
+        "rush": 0.481,
+        "volley": 0.119
       },
       "record": {
         "flank": [
-          158.4,
-          106.4
+          158.6,
+          109.4
         ],
         "rush": [
-          158.4,
-          116.2
+          158.6,
+          116.8
         ],
         "volley": [
-          37.7,
-          14.6
+          38,
+          14.4
         ]
       }
     },
     "hills:fire:early": {
       "games": 317,
       "weights": {
-        "flank": 0.411,
-        "rush": 0.589
+        "flank": 0.4,
+        "rush": 0.6
       },
       "record": {
         "flank": [
-          158.4,
-          130.9
+          158.6,
+          130.3
         ],
         "rush": [
-          158.4,
-          145.3
+          158.6,
+          146.5
         ]
       }
     },
     "hills:fire:late": {
       "games": 317,
       "weights": {
-        "flank": 0.251,
-        "rush": 0.749
+        "flank": 0.25,
+        "rush": 0.75
       },
       "record": {
         "flank": [
-          158.4,
-          75.4
+          158.6,
+          75.1
         ],
         "rush": [
-          158.4,
-          119.2
+          158.6,
+          119.3
         ]
       }
     },
     "hills:fire:middle": {
       "games": 317,
       "weights": {
-        "flank": 0.439,
-        "rush": 0.561
+        "flank": 0.423,
+        "rush": 0.577
       },
       "record": {
         "flank": [
-          158.4,
-          124.1
+          158.6,
+          123.5
         ],
         "rush": [
-          158.4,
-          134
+          158.6,
+          135.9
         ]
       }
     },
     "hills:party:early": {
-      "games": 196,
+      "games": 197,
       "weights": {
-        "flank": 0.635,
-        "rush": 0.365
+        "flank": 0.665,
+        "rush": 0.335
       },
       "record": {
         "flank": [
-          37.2,
-          30.2
+          38.6,
+          32.7
         ],
         "rush": [
-          158.4,
-          104.5
+          158.6,
+          104.8
         ]
       }
     },
     "hills:party:late": {
       "games": 634,
       "weights": {
-        "flank": 0.297,
-        "rush": 0.301,
-        "volley": 0.176,
-        "wedge": 0.226
+        "flank": 0.304,
+        "rush": 0.3,
+        "volley": 0.167,
+        "wedge": 0.229
       },
       "record": {
         "flank": [
-          158.4,
-          48.2
+          158.6,
+          48
         ],
         "rush": [
-          158.4,
-          48.8
+          158.6,
+          47.5
         ],
         "volley": [
-          158.4,
-          27.2
+          158.6,
+          24.1
         ],
         "wedge": [
-          158.4,
-          37.3
+          158.6,
+          36.7
         ]
       }
     },
     "hills:party:middle": {
-      "games": 566,
+      "games": 569,
       "weights": {
-        "flank": 0.341,
-        "rush": 0.336,
-        "volley": 0.134,
-        "wedge": 0.189
+        "flank": 0.336,
+        "rush": 0.324,
+        "volley": 0.149,
+        "wedge": 0.191
       },
       "record": {
         "flank": [
-          158.4,
-          78.5
+          158.6,
+          78.7
         ],
         "rush": [
-          158.4,
-          77.9
+          158.6,
+          77.2
         ],
         "volley": [
-          137.7,
-          35.7
+          139,
+          40.3
         ],
         "wedge": [
-          111.5,
-          38.6
+          112.8,
+          39.8
         ]
       }
     },
     "marsh:army:early": {
-      "games": 220,
+      "games": 217,
       "weights": {
-        "flank": 0.52,
-        "rush": 0.145,
-        "wedge": 0.335
+        "flank": 0.475,
+        "rush": 0.156,
+        "wedge": 0.369
       },
       "record": {
         "flank": [
-          48.4,
-          31.3
+          44.1,
+          27.6
         ],
         "rush": [
-          158.4,
-          50.5
+          158.6,
+          53.9
         ],
         "wedge": [
-          12.7,
-          6.8
+          13.8,
+          7.8
         ]
       }
     },
     "marsh:army:late": {
       "games": 634,
       "weights": {
-        "flank": 0.243,
-        "rush": 0.259,
-        "volley": 0.235,
-        "wedge": 0.263
+        "flank": 0.251,
+        "rush": 0.279,
+        "volley": 0.221,
+        "wedge": 0.249
       },
       "record": {
         "flank": [
-          158.4,
-          26.5
+          158.6,
+          28.5
         ],
         "rush": [
-          158.4,
-          29.1
+          158.6,
+          32.7
         ],
         "volley": [
-          158.4,
-          25.2
+          158.6,
+          23.4
         ],
         "wedge": [
-          158.4,
-          29.7
+          158.6,
+          28.2
         ]
       }
     },
     "marsh:army:middle": {
-      "games": 615,
+      "games": 613,
       "weights": {
-        "flank": 0.293,
-        "rush": 0.263,
-        "volley": 0.217,
-        "wedge": 0.228
+        "flank": 0.294,
+        "rush": 0.262,
+        "volley": 0.218,
+        "wedge": 0.226
       },
       "record": {
         "flank": [
-          158.4,
-          39.8
+          158.6,
+          41.8
         ],
         "rush": [
-          158.4,
-          35.4
+          158.6,
+          37.1
         ],
         "volley": [
-          139.9,
-          24.4
+          136.9,
+          25.7
         ],
         "wedge": [
-          158.4,
-          29.7
+          158.6,
+          31.2
         ]
       }
     },
     "marsh:band:early": {
-      "games": 219,
+      "games": 222,
       "weights": {
-        "flank": 0.591,
-        "rush": 0.409
+        "flank": 0.639,
+        "rush": 0.361
       },
       "record": {
         "flank": [
-          60.7,
-          51
+          63.6,
+          54.4
         ],
         "rush": [
-          158.4,
-          117.3
+          158.6,
+          111.7
         ]
       }
     },
     "marsh:band:late": {
       "games": 463,
       "weights": {
-        "flank": 0.385,
-        "rush": 0.411,
-        "volley": 0.204
+        "flank": 0.353,
+        "rush": 0.444,
+        "volley": 0.203
       },
       "record": {
         "flank": [
-          158.4,
-          48.7
+          158.6,
+          47.4
         ],
         "rush": [
-          158.4,
-          51.3
+          158.6,
+          56.6
         ],
         "volley": [
-          145.7,
-          21.4
+          145.8,
+          23.2
         ]
       }
     },
     "marsh:band:middle": {
-      "games": 345,
+      "games": 346,
       "weights": {
-        "flank": 0.451,
-        "rush": 0.451,
-        "volley": 0.099
+        "flank": 0.444,
+        "rush": 0.456,
+        "volley": 0.1
       },
       "record": {
         "flank": [
-          158.4,
-          92.9
+          158.6,
+          94
         ],
         "rush": [
-          158.4,
-          92.9
+          158.6,
+          95
         ],
         "volley": [
-          28.2,
-          4.2
+          29,
+          5.6
         ]
       }
     },
     "marsh:fire:early": {
       "games": 317,
       "weights": {
-        "flank": 0.388,
-        "rush": 0.612
+        "flank": 0.417,
+        "rush": 0.583
       },
       "record": {
         "flank": [
-          158.4,
-          96.9
+          158.6,
+          101.4
         ],
         "rush": [
-          158.4,
-          115.1
+          158.6,
+          114.8
         ]
       }
     },
     "marsh:fire:late": {
       "games": 317,
       "weights": {
-        "flank": 0.292,
-        "rush": 0.708
+        "flank": 0.269,
+        "rush": 0.731
       },
       "record": {
         "flank": [
-          158.4,
-          40.7
+          158.6,
+          37.6
         ],
         "rush": [
-          158.4,
-          76.2
+          158.6,
+          77.8
         ]
       }
     },
     "marsh:fire:middle": {
       "games": 317,
       "weights": {
-        "flank": 0.37,
-        "rush": 0.63
+        "flank": 0.377,
+        "rush": 0.623
       },
       "record": {
         "flank": [
-          158.4,
-          85.5
+          158.6,
+          85.7
         ],
         "rush": [
-          158.4,
-          106.9
+          158.6,
+          105.9
         ]
       }
     },
     "marsh:party:early": {
-      "games": 194,
+      "games": 196,
       "weights": {
-        "flank": 0.616,
-        "rush": 0.384
+        "flank": 0.595,
+        "rush": 0.405
       },
       "record": {
         "flank": [
-          35.2,
-          21.8
+          36.9,
+          22.5
         ],
         "rush": [
-          158.4,
-          78.4
+          158.6,
+          80.6
         ]
       }
     },
     "marsh:party:late": {
       "games": 634,
       "weights": {
-        "flank": 0.271,
-        "rush": 0.268,
-        "volley": 0.199,
-        "wedge": 0.262
+        "flank": 0.265,
+        "rush": 0.276,
+        "volley": 0.194,
+        "wedge": 0.264
       },
       "record": {
         "flank": [
-          158.4,
-          31.1
+          158.6,
+          31.4
         ],
         "rush": [
-          158.4,
-          30.7
+          158.6,
+          33.1
         ],
         "volley": [
-          158.4,
-          18.7
+          158.6,
+          18.9
         ],
         "wedge": [
-          158.4,
-          29.8
+          158.6,
+          31.3
         ]
       }
     },
     "marsh:party:middle": {
-      "games": 574,
+      "games": 571,
       "weights": {
-        "flank": 0.261,
-        "rush": 0.312,
-        "volley": 0.197,
-        "wedge": 0.23
+        "flank": 0.286,
+        "rush": 0.287,
+        "volley": 0.195,
+        "wedge": 0.232
       },
       "record": {
         "flank": [
-          158.4,
-          48.3
+          158.6,
+          52.1
         ],
         "rush": [
-          158.4,
-          55.5
+          158.6,
+          52.2
         ],
         "volley": [
-          140.1,
-          32.6
+          137.1,
+          31.7
         ],
         "wedge": [
-          117.1,
-          31.8
+          116.5,
+          32
         ]
       }
     },
     "open:army:early": {
-      "games": 212,
+      "games": 210,
       "weights": {
-        "flank": 0.478,
-        "rush": 0.156,
-        "wedge": 0.366
+        "flank": 0.418,
+        "rush": 0.162,
+        "wedge": 0.42
       },
       "record": {
         "flank": [
-          35.2,
-          27.7
+          34.9,
+          25.5
         ],
         "rush": [
-          158.4,
-          77.9
+          158.6,
+          76.2
         ],
         "wedge": [
-          18.7,
-          13.6
+          16.9,
+          12.6
         ]
       }
     },
     "open:army:late": {
       "games": 634,
       "weights": {
-        "flank": 0.29,
-        "rush": 0.299,
-        "volley": 0.131,
-        "wedge": 0.279
-      },
-      "record": {
-        "flank": [
-          158.4,
-          51.6
-        ],
-        "rush": [
-          158.4,
-          52.9
-        ],
-        "volley": [
-          158.4,
-          19.9
-        ],
-        "wedge": [
-          158.4,
-          50.1
-        ]
-      }
-    },
-    "open:army:middle": {
-      "games": 612,
-      "weights": {
-        "flank": 0.313,
-        "rush": 0.282,
-        "volley": 0.129,
+        "flank": 0.292,
+        "rush": 0.293,
+        "volley": 0.138,
         "wedge": 0.276
       },
       "record": {
         "flank": [
-          158.4,
-          64.7
+          158.6,
+          51.9
         ],
         "rush": [
-          158.4,
-          60.5
+          158.6,
+          52
         ],
         "volley": [
-          137.1,
-          25.1
+          158.6,
+          21.9
         ],
         "wedge": [
-          158.4,
-          59.7
+          158.6,
+          49.6
+        ]
+      }
+    },
+    "open:army:middle": {
+      "games": 613,
+      "weights": {
+        "flank": 0.304,
+        "rush": 0.278,
+        "volley": 0.138,
+        "wedge": 0.28
+      },
+      "record": {
+        "flank": [
+          158.6,
+          62
+        ],
+        "rush": [
+          158.6,
+          58.4
+        ],
+        "volley": [
+          137.5,
+          26.3
+        ],
+        "wedge": [
+          158.6,
+          58.7
         ]
       }
     },
     "open:band:early": {
-      "games": 217,
+      "games": 222,
       "weights": {
-        "flank": 0.569,
-        "rush": 0.431
+        "flank": 0.572,
+        "rush": 0.428
       },
       "record": {
         "flank": [
-          59,
-          56.3
+          63.2,
+          60.9
         ],
         "rush": [
-          158.4,
-          138.6
+          158.6,
+          139.8
         ]
       }
     },
     "open:band:late": {
       "games": 466,
       "weights": {
-        "flank": 0.447,
-        "rush": 0.413,
-        "volley": 0.14
+        "flank": 0.427,
+        "rush": 0.419,
+        "volley": 0.154
       },
       "record": {
         "flank": [
-          158.4,
-          73.8
+          158.6,
+          70.7
         ],
         "rush": [
-          158.4,
-          70.6
+          158.6,
+          70
         ],
         "volley": [
-          149,
-          25.6
+          148.6,
+          27.8
         ]
       }
     },
     "open:band:middle": {
-      "games": 348,
+      "games": 346,
       "weights": {
-        "flank": 0.401,
-        "rush": 0.478,
-        "volley": 0.121
+        "flank": 0.383,
+        "rush": 0.503,
+        "volley": 0.114
       },
       "record": {
         "flank": [
-          158.4,
-          107.6
+          158.6,
+          109.5
         ],
         "rush": [
-          158.4,
-          114.7
+          158.6,
+          120.5
         ],
         "volley": [
-          30.9,
-          11.4
+          28.3,
+          10.7
         ]
       }
     },
@@ -1183,551 +1183,517 @@
       },
       "record": {
         "flank": [
-          158.4,
-          126.8
+          158.6,
+          127.8
         ],
         "rush": [
-          158.4,
-          146.4
+          158.6,
+          147.4
         ]
       }
     },
     "open:fire:late": {
       "games": 317,
       "weights": {
-        "flank": 0.206,
-        "rush": 0.794
+        "flank": 0.228,
+        "rush": 0.772
       },
       "record": {
         "flank": [
-          158.4,
-          67.3
+          158.6,
+          69.2
         ],
         "rush": [
-          158.4,
-          121.4
+          158.6,
+          118.2
         ]
       }
     },
     "open:fire:middle": {
       "games": 317,
       "weights": {
-        "flank": 0.447,
-        "rush": 0.553
+        "flank": 0.461,
+        "rush": 0.539
       },
       "record": {
         "flank": [
-          158.4,
-          130.2
+          158.6,
+          132.7
         ],
         "rush": [
-          158.4,
-          138.8
+          158.6,
+          139
         ]
       }
     },
     "open:party:early": {
-      "games": 201,
+      "games": 203,
       "weights": {
-        "flank": 0.624,
-        "rush": 0.376
+        "flank": 0.599,
+        "rush": 0.401
       },
       "record": {
         "flank": [
-          42.9,
-          36
+          44.5,
+          35.6
         ],
         "rush": [
-          158.4,
-          110.9
+          158.6,
+          109.3
         ]
       }
     },
     "open:party:late": {
       "games": 634,
       "weights": {
-        "flank": 0.298,
-        "rush": 0.295,
-        "volley": 0.188,
-        "wedge": 0.22
+        "flank": 0.286,
+        "rush": 0.299,
+        "volley": 0.194,
+        "wedge": 0.221
       },
       "record": {
         "flank": [
-          158.4,
-          52.1
+          158.6,
+          49.3
         ],
         "rush": [
-          158.4,
-          51.8
+          158.6,
+          51
         ],
         "volley": [
-          158.4,
+          158.6,
           33.6
         ],
         "wedge": [
-          158.4,
-          39.9
+          158.6,
+          38.9
         ]
       }
     },
     "open:party:middle": {
-      "games": 577,
+      "games": 573,
       "weights": {
-        "flank": 0.324,
-        "rush": 0.363,
-        "volley": 0.126,
-        "wedge": 0.187
+        "flank": 0.343,
+        "rush": 0.36,
+        "volley": 0.124,
+        "wedge": 0.173
       },
       "record": {
         "flank": [
-          158.4,
-          86.8
+          158.6,
+          90.8
         ],
         "rush": [
-          158.4,
-          91.4
+          158.6,
+          92.7
         ],
         "volley": [
-          141.7,
-          43.9
+          140.4,
+          44.3
         ],
         "wedge": [
-          118.6,
-          48.5
+          115.8,
+          46.2
         ]
       }
     },
     "river:army:early": {
-      "games": 218,
+      "games": 216,
       "weights": {
-        "flank": 0.455,
-        "rush": 0.235,
-        "wedge": 0.31
+        "flank": 0.434,
+        "rush": 0.256,
+        "wedge": 0.311
       },
       "record": {
         "flank": [
-          44.5,
-          20
+          40.8,
+          17
         ],
         "rush": [
-          158.4,
-          45
+          158.6,
+          45.3
         ],
         "wedge": [
-          14.6,
-          4.9
+          16.4,
+          5.2
         ]
       }
     },
     "river:army:late": {
       "games": 634,
       "weights": {
-        "flank": 0.233,
-        "rush": 0.201,
-        "volley": 0.318,
-        "wedge": 0.248
+        "flank": 0.231,
+        "rush": 0.204,
+        "volley": 0.316,
+        "wedge": 0.249
       },
       "record": {
         "flank": [
-          158.4,
-          18.5
+          158.6,
+          18.7
         ],
         "rush": [
-          158.4,
-          12.6
+          158.6,
+          13.7
         ],
         "volley": [
-          158.4,
-          30.9
+          158.6,
+          31.3
         ],
         "wedge": [
-          158.4,
-          21
+          158.6,
+          21.8
         ]
       }
     },
     "river:army:middle": {
-      "games": 615,
+      "games": 618,
       "weights": {
-        "flank": 0.263,
-        "rush": 0.193,
-        "volley": 0.3,
-        "wedge": 0.243
+        "flank": 0.255,
+        "rush": 0.197,
+        "volley": 0.303,
+        "wedge": 0.245
       },
       "record": {
         "flank": [
-          158.4,
-          33.2
+          158.6,
+          32.2
         ],
         "rush": [
-          158.4,
-          20.9
+          158.6,
+          21.8
         ],
         "volley": [
-          140,
-          34
+          142,
+          34.9
         ],
         "wedge": [
-          158.4,
-          30.1
+          158.6,
+          30.6
         ]
       }
     },
     "river:band:early": {
-      "games": 224,
+      "games": 225,
       "weights": {
-        "flank": 0.661,
-        "rush": 0.339
+        "flank": 0.622,
+        "rush": 0.378
       },
       "record": {
         "flank": [
-          66,
-          52.1
+          66.1,
+          50.3
         ],
         "rush": [
-          158.4,
-          97.5
+          158.6,
+          99.9
         ]
       }
     },
     "river:band:late": {
-      "games": 462,
+      "games": 464,
       "weights": {
-        "flank": 0.293,
-        "rush": 0.412,
-        "volley": 0.294
+        "flank": 0.292,
+        "rush": 0.421,
+        "volley": 0.287
       },
       "record": {
         "flank": [
-          158.4,
-          34.8
+          158.6,
+          34.6
         ],
         "rush": [
-          158.4,
-          48.5
+          158.6,
+          49.2
         ],
         "volley": [
-          145.5,
-          32.1
+          146.7,
+          31.3
         ]
       }
     },
     "river:band:middle": {
-      "games": 352,
+      "games": 351,
       "weights": {
-        "flank": 0.456,
-        "rush": 0.355,
-        "volley": 0.189
+        "flank": 0.475,
+        "rush": 0.366,
+        "volley": 0.159
       },
       "record": {
         "flank": [
-          158.4,
-          82.8
+          158.6,
+          86.4
         ],
         "rush": [
-          158.4,
-          72.8
+          158.6,
+          75.9
         ],
         "volley": [
-          34.8,
-          10.1
+          33.6,
+          8.6
         ]
       }
     },
     "river:fire:early": {
       "games": 317,
       "weights": {
-        "flank": 0.563,
-        "rush": 0.437
+        "flank": 0.559,
+        "rush": 0.441
       },
       "record": {
         "flank": [
-          158.4,
-          96.4
+          158.6,
+          96.9
         ],
         "rush": [
-          158.4,
-          86.3
+          158.6,
+          87.4
         ]
       }
     },
     "river:fire:late": {
       "games": 317,
       "weights": {
-        "flank": 0.347,
-        "rush": 0.653
+        "flank": 0.358,
+        "rush": 0.642
       },
       "record": {
         "flank": [
-          158.4,
-          36.3
+          158.6,
+          36.9
         ],
         "rush": [
-          158.4,
-          61.7
+          158.6,
+          60.4
         ]
       }
     },
     "river:fire:middle": {
       "games": 317,
       "weights": {
-        "flank": 0.391,
-        "rush": 0.609
+        "flank": 0.407,
+        "rush": 0.593
       },
       "record": {
         "flank": [
-          158.4,
-          82.8
+          158.6,
+          83.4
         ],
         "rush": [
-          158.4,
-          100.6
+          158.6,
+          98.5
         ]
       }
     },
     "river:party:early": {
       "games": 198,
       "weights": {
-        "flank": 0.455,
-        "rush": 0.545
+        "flank": 0.432,
+        "rush": 0.568
       },
       "record": {
         "flank": [
           39.8,
-          17.8
+          17.1
         ],
         "rush": [
-          158.4,
-          78.4
+          158.6,
+          79.6
         ]
       }
     },
     "river:party:late": {
       "games": 634,
       "weights": {
-        "flank": 0.241,
-        "rush": 0.246,
-        "volley": 0.245,
-        "wedge": 0.267
+        "flank": 0.254,
+        "rush": 0.245,
+        "volley": 0.257,
+        "wedge": 0.244
       },
       "record": {
         "flank": [
-          158.4,
-          21.1
+          158.6,
+          23.9
         ],
         "rush": [
-          158.4,
-          21.9
+          158.6,
+          22.6
         ],
         "volley": [
-          158.4,
-          21.7
+          158.6,
+          24.4
         ],
         "wedge": [
-          158.4,
-          25.2
+          158.6,
+          22.4
         ]
       }
     },
     "river:party:middle": {
-      "games": 570,
+      "games": 567,
       "weights": {
-        "flank": 0.267,
-        "rush": 0.24,
-        "volley": 0.226,
-        "wedge": 0.268
+        "flank": 0.265,
+        "rush": 0.267,
+        "volley": 0.218,
+        "wedge": 0.25
       },
       "record": {
         "flank": [
-          158.4,
-          42.7
+          158.6,
+          42.3
         ],
         "rush": [
-          158.4,
-          38.5
+          158.6,
+          42.7
         ],
         "volley": [
-          141.5,
-          32.1
+          139.3,
+          30.3
         ],
         "wedge": [
-          111.8,
-          30.1
+          110,
+          27.6
         ]
       }
     },
     "rocky:army:early": {
-      "games": 209,
+      "games": 206,
       "weights": {
-        "flank": 0.633,
-        "rush": 0.124,
-        "wedge": 0.243
+        "flank": 0.661,
+        "rush": 0.132,
+        "wedge": 0.207
       },
       "record": {
         "flank": [
-          35.4,
-          30
+          32.1,
+          27.5
         ],
         "rush": [
-          158.4,
-          66.5
+          158.6,
+          68.5
         ],
         "wedge": [
-          14.8,
-          8.9
+          15.6,
+          8.6
         ]
       }
     },
     "rocky:army:late": {
       "games": 634,
       "weights": {
-        "flank": 0.27,
-        "rush": 0.299,
-        "volley": 0.184,
-        "wedge": 0.247
+        "flank": 0.259,
+        "rush": 0.328,
+        "volley": 0.173,
+        "wedge": 0.24
       },
       "record": {
         "flank": [
-          158.4,
-          42
+          158.6,
+          41.7
         ],
         "rush": [
-          158.4,
-          46
+          158.6,
+          51.1
         ],
         "volley": [
-          158.4,
-          26.5
+          158.6,
+          25.5
         ],
         "wedge": [
-          158.4,
-          38.4
+          158.6,
+          38.6
         ]
       }
     },
     "rocky:army:middle": {
-      "games": 612,
+      "games": 615,
       "weights": {
-        "flank": 0.225,
+        "flank": 0.246,
         "rush": 0.345,
-        "volley": 0.148,
-        "wedge": 0.282
+        "volley": 0.158,
+        "wedge": 0.251
       },
       "record": {
         "flank": [
-          158.4,
-          44.5
+          158.6,
+          47.8
         ],
         "rush": [
-          158.4,
-          61.6
+          158.6,
+          61.4
         ],
         "volley": [
-          136.7,
-          23.9
+          139.2,
+          26.3
         ],
         "wedge": [
-          158.4,
-          53.6
+          158.6,
+          48.6
         ]
       }
     },
     "rocky:band:early": {
-      "games": 222,
+      "games": 223,
       "weights": {
-        "flank": 0.655,
-        "rush": 0.345
+        "flank": 0.627,
+        "rush": 0.373
       },
       "record": {
         "flank": [
-          63.8,
-          62.7
+          64.2,
+          61.3
         ],
         "rush": [
-          158.4,
-          128.6
+          158.6,
+          129.3
         ]
       }
     },
     "rocky:band:late": {
-      "games": 462,
+      "games": 463,
       "weights": {
-        "flank": 0.43,
-        "rush": 0.412,
-        "volley": 0.157
+        "flank": 0.441,
+        "rush": 0.394,
+        "volley": 0.164
       },
       "record": {
         "flank": [
-          158.4,
-          69.4
+          158.6,
+          72
         ],
         "rush": [
-          158.4,
-          67.7
+          158.6,
+          67.5
         ],
         "volley": [
-          145.1,
-          26.6
+          145.3,
+          29.6
         ]
       }
     },
     "rocky:band:middle": {
       "games": 356,
       "weights": {
-        "flank": 0.448,
-        "rush": 0.413,
-        "volley": 0.139
+        "flank": 0.428,
+        "rush": 0.409,
+        "volley": 0.162
       },
       "record": {
         "flank": [
-          158.4,
-          115.6
+          158.6,
+          113.3
         ],
         "rush": [
-          158.4,
-          112.3
+          158.6,
+          111.5
         ],
         "volley": [
-          38.7,
-          16.7
+          38.9,
+          18.2
         ]
       }
     },
     "rocky:fire:early": {
-      "games": 317,
-      "weights": {
-        "flank": 0.39,
-        "rush": 0.61
-      },
-      "record": {
-        "flank": [
-          158.4,
-          126.5
-        ],
-        "rush": [
-          158.4,
-          144.4
-        ]
-      }
-    },
-    "rocky:fire:late": {
-      "games": 317,
-      "weights": {
-        "flank": 0.216,
-        "rush": 0.784
-      },
-      "record": {
-        "flank": [
-          158.4,
-          67.8
-        ],
-        "rush": [
-          158.4,
-          119.6
-        ]
-      }
-    },
-    "rocky:fire:middle": {
       "games": 317,
       "weights": {
         "flank": 0.425,
@@ -1735,83 +1701,117 @@
       },
       "record": {
         "flank": [
-          158.4,
+          158.6,
+          130.5
+        ],
+        "rush": [
+          158.6,
+          142.7
+        ]
+      }
+    },
+    "rocky:fire:late": {
+      "games": 317,
+      "weights": {
+        "flank": 0.264,
+        "rush": 0.736
+      },
+      "record": {
+        "flank": [
+          158.6,
+          73.6
+        ],
+        "rush": [
+          158.6,
+          114.7
+        ]
+      }
+    },
+    "rocky:fire:middle": {
+      "games": 317,
+      "weights": {
+        "flank": 0.423,
+        "rush": 0.577
+      },
+      "record": {
+        "flank": [
+          158.6,
           119.8
         ],
         "rush": [
-          158.4,
-          132
+          158.6,
+          132.2
         ]
       }
     },
     "rocky:party:early": {
-      "games": 193,
+      "games": 194,
       "weights": {
-        "flank": 0.636,
-        "rush": 0.364
+        "flank": 0.624,
+        "rush": 0.376
       },
       "record": {
         "flank": [
-          35,
-          28
+          35.8,
+          27.8
         ],
         "rush": [
-          158.4,
-          102.4
+          158.6,
+          101
         ]
       }
     },
     "rocky:party:late": {
       "games": 634,
       "weights": {
-        "flank": 0.36,
+        "flank": 0.329,
         "rush": 0.235,
-        "volley": 0.184,
-        "wedge": 0.221
+        "volley": 0.196,
+        "wedge": 0.241
       },
       "record": {
         "flank": [
-          158.4,
-          55.7
+          158.6,
+          52.3
         ],
         "rush": [
-          158.4,
-          38.5
+          158.6,
+          38.7
         ],
         "volley": [
-          158.4,
-          28.7
+          158.6,
+          31.4
         ],
         "wedge": [
-          158.4,
-          36.1
+          158.6,
+          39.7
         ]
       }
     },
     "rocky:party:middle": {
-      "games": 565,
+      "games": 569,
       "weights": {
-        "flank": 0.293,
-        "rush": 0.266,
-        "volley": 0.145,
-        "wedge": 0.295
+        "flank": 0.33,
+        "rush": 0.249,
+        "volley": 0.137,
+        "wedge": 0.284
       },
       "record": {
         "flank": [
-          158.4,
-          75.5
+          158.6,
+          81.2
         ],
         "rush": [
-          158.4,
-          71.7
+          158.6,
+          69.9
         ],
         "volley": [
           140.1,
-          41.9
+          40.6
         ],
         "wedge": [
-          108.4,
-          51.9
+          112.1,
+          53.1
         ]
       }
     }
